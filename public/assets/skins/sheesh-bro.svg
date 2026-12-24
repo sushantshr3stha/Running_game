@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Cartoon Meme Head: Sheesh Bro (smug face + deal-with-it shades + blush) -->
+  <defs>
+    <radialGradient id="skin" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FFE082"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </radialGradient>
+  </defs>
+  <!-- Head outline & fill -->
+  <circle cx="128" cy="132" r="102" fill="url(#skin)" stroke="#111827" stroke-width="12"/>
+  <!-- Hair swoosh -->
+  <path d="M38 96 C46 28, 128 14, 198 44 C222 54, 224 88, 212 102 C180 76, 118 68, 38 96 Z" fill="#1F2937" stroke="#111827" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M78 44 C106 32, 146 34, 168 48" stroke="#4B5563" stroke-width="7" stroke-linecap="round" fill="none"/>
+  <!-- Rosy cheeks -->
+  <ellipse cx="68" cy="158" rx="18" ry="10" fill="#FB7185" opacity="0.65"/>
+  <ellipse cx="188" cy="158" rx="18" ry="10" fill="#FB7185" opacity="0.65"/>
+  <!-- Deal-with-it shades -->
+  <rect x="44" y="102" width="76" height="44" rx="10" fill="#111827"/>
+  <rect x="136" y="102" width="76" height="44" rx="10" fill="#111827"/>
+  <rect x="116" y="112" width="24" height="14" fill="#111827"/>
+  <rect x="28" y="108" width="20" height="10" rx="4" fill="#111827"/>
+  <rect x="208" y="108" width="20" height="10" rx="4" fill="#111827"/>
+  <!-- Lens glare -->
+  <polygon points="56,110 74,110 60,138 48,138" fill="#FFFFFF" opacity="0.85"/>
+  <polygon points="78,110 88,110 74,138 66,138" fill="#FFFFFF" opacity="0.55"/>
+  <polygon points="148,110 166,110 152,138 140,138" fill="#FFFFFF" opacity="0.85"/>
+  <polygon points="170,110 180,110 166,138 158,138" fill="#FFFFFF" opacity="0.55"/>
+  <!-- Smug smirk -->
+  <path d="M84 178 C118 206, 162 198, 180 166" stroke="#111827" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <path d="M98 184 C122 196, 152 190, 166 176 L156 196 C134 206, 110 202, 98 184 Z" fill="#FFFFFF" stroke="#111827" stroke-width="5" stroke-linejoin="round"/>
+  <!-- Little sweat drop / sparkle -->
+  <path d="M214 58 L220 40 L226 58 L244 64 L226 70 L220 88 L214 70 L196 64 Z" fill="#FDE047" stroke="#111827" stroke-width="5" stroke-linejoin="round"/>
+</svg>

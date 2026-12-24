@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Cartoon Meme Head: Sus Goblin / Side-Eye -->
+  <circle cx="128" cy="132" r="102" fill="#A3E635" stroke="#111827" stroke-width="12"/>
+  <!-- Little sprout -->
+  <path d="M128 32 C128 12, 108 10, 96 20 C110 28, 122 28, 128 32 Z" fill="#22C55E" stroke="#111827" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M128 32 C132 10, 158 10, 168 22 C152 30, 138 30, 128 32 Z" fill="#22C55E" stroke="#111827" stroke-width="7" stroke-linejoin="round"/>
+  <!-- Wide suspicious eyes looking right -->
+  <circle cx="88" cy="122" r="32" fill="#FFFFFF" stroke="#111827" stroke-width="9"/>
+  <circle cx="168" cy="122" r="32" fill="#FFFFFF" stroke="#111827" stroke-width="9"/>
+  <circle cx="104" cy="122" r="12" fill="#111827"/>
+  <circle cx="184" cy="122" r="12" fill="#111827"/>
+  <circle cx="108" cy="118" r="4" fill="#FFFFFF"/>
+  <circle cx="188" cy="118" r="4" fill="#FFFFFF"/>
+  <!-- Squinted eyebrow -->
+  <path d="M54 88 L116 96" stroke="#111827" stroke-width="11" stroke-linecap="round"/>
+  <path d="M140 86 Q168 70 198 92" stroke="#111827" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <!-- Tiny wobbly sus mouth -->
+  <path d="M92 184 Q112 174 128 184 Q144 194 166 180" stroke="#111827" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <!-- Pink blush -->
+  <circle cx="56" cy="158" r="12" fill="#F472B6" opacity="0.6"/>
+  <circle cx="200" cy="158" r="12" fill="#F472B6" opacity="0.6"/>
+</svg>

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Cartoon Meme Head: Giga Cube (chiseled cartoon chad) -->
+  <defs>
+    <linearGradient id="goldAura" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="100%" stop-color="#F97316"/>
+    </linearGradient>
+  </defs>
+  <!-- Chiseled jaw square head -->
+  <path d="M44 58 C44 40, 212 40, 212 58 L206 176 L156 232 L100 232 L50 176 Z" fill="#E5E7EB" stroke="#111827" stroke-width="12" stroke-linejoin="round"/>
+  <!-- Slick pompadour -->
+  <path d="M36 74 C36 20, 178 12, 222 50 C228 56, 224 84, 212 90 C168 62, 92 60, 42 86 Z" fill="#111827"/>
+  <!-- Dramatic cheekbones -->
+  <path d="M52 152 L92 178" stroke="#9CA3AF" stroke-width="9" stroke-linecap="round"/>
+  <path d="M204 152 L164 178" stroke="#9CA3AF" stroke-width="9" stroke-linecap="round"/>
+  <!-- Golden crown glint -->
+  <polygon points="74,40 94,14 128,36 162,14 182,40" fill="url(#goldAura)" stroke="#111827" stroke-width="8" stroke-linejoin="round"/>
+  <!-- Intense eyebrows -->
+  <path d="M58 106 L112 118" stroke="#111827" stroke-width="12" stroke-linecap="round"/>
+  <path d="M198 106 L144 118" stroke="#111827" stroke-width="12" stroke-linecap="round"/>
+  <!-- Glowing eyes -->
+  <rect x="68" y="122" width="38" height="16" rx="8" fill="#111827"/>
+  <rect x="150" y="122" width="38" height="16" rx="8" fill="#111827"/>
+  <circle cx="88" cy="130" r="5" fill="#FDE047"/>
+  <circle cx="170" cy="130" r="5" fill="#FDE047"/>
+  <!-- Chin dimple -->
+  <path d="M128 206 L128 222" stroke="#6B7280" stroke-width="7" stroke-linecap="round"/>
+  <!-- Confident smile -->
+  <path d="M90 184 Q128 202 166 176" stroke="#111827" stroke-width="10" stroke-linecap="round" fill="none"/>
+  <path d="M98 186 Q128 196 158 180" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" fill="none"/>
+</svg>

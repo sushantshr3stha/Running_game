@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Cartoon Meme Head: Bruh Face (deadpan unimpressed stare) -->
+  <circle cx="128" cy="130" r="102" fill="#FDE68A" stroke="#111827" stroke-width="12"/>
+  <!-- Flat cap / beanie -->
+  <path d="M36 92 C42 26, 214 26, 220 92 Z" fill="#EF4444" stroke="#111827" stroke-width="11" stroke-linejoin="round"/>
+  <rect x="26" y="78" width="204" height="24" rx="12" fill="#DC2626" stroke="#111827" stroke-width="10"/>
+  <!-- Deadpan half-closed eyes -->
+  <ellipse cx="86" cy="134" rx="28" ry="22" fill="#FFFFFF" stroke="#111827" stroke-width="8"/>
+  <ellipse cx="170" cy="134" rx="28" ry="22" fill="#FFFFFF" stroke="#111827" stroke-width="8"/>
+  <circle cx="92" cy="140" r="9" fill="#111827"/>
+  <circle cx="176" cy="140" r="9" fill="#111827"/>
+  <!-- Heavy eyelids -->
+  <path d="M54 128 Q86 122 118 128 L116 108 L56 108 Z" fill="#FDE68A" stroke="#111827" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M138 128 Q170 122 202 128 L200 108 L140 108 Z" fill="#FDE68A" stroke="#111827" stroke-width="8" stroke-linejoin="round"/>
+  <!-- Thick flat eyebrows -->
+  <line x1="56" y1="106" x2="114" y2="112" stroke="#111827" stroke-width="11" stroke-linecap="round"/>
+  <line x1="142" y1="112" x2="200" y2="106" stroke="#111827" stroke-width="11" stroke-linecap="round"/>
+  <!-- Completely flat bruh mouth -->
+  <line x1="88" y1="186" x2="168" y2="184" stroke="#111827" stroke-width="12" stroke-linecap="round"/>
+  <!-- Under-eye stress line -->
+  <path d="M68 164 Q86 170 104 164" stroke="#D97706" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <path d="M152 164 Q170 170 188 164" stroke="#D97706" stroke-width="5" fill="none" stroke-linecap="round"/>
+</svg>

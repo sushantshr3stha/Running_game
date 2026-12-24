@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    touch-action: none;
+    overscroll-behavior: none;
+    font-family: 'Fredoka', system-ui, -apple-system, sans-serif;
+  }
+}
+
+.font-meme {
+  font-family: 'Bangers', 'Fredoka', Impact, sans-serif;
+  letter-spacing: 0.05em;
+}
+
+.text-stroke-sm {
+  -webkit-text-stroke: 1.5px #111827;
+  paint-order: stroke fill;
+  text-shadow: 0 3px 0 rgba(17, 24, 39, 0.85);
+}
+
+.text-stroke-md {
+  -webkit-text-stroke: 3px #111827;
+  paint-order: stroke fill;
+  text-shadow: 0 5px 0 rgba(17, 24, 39, 0.9);
+}
+
+.text-stroke-lg {
+  -webkit-text-stroke: 4px #111827;
+  paint-order: stroke fill;
+  text-shadow: 0 7px 0 rgba(17, 24, 39, 0.92);
+}
+
+.comic-card {
+  border: 3px solid #111827;
+  box-shadow: 0 6px 0 #111827;
+}
+
+.comic-btn {
+  border: 3px solid #111827;
+  box-shadow: 0 5px 0 #111827;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
+}
+
+.comic-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 0 #111827;
+}
+
+.comic-btn:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 #111827;
+}
+
+/* Safe area helpers for notched mobile devices */
+.safe-top {
+  padding-top: max(1rem, env(safe-area-inset-top));
+}
+.safe-bottom {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
