@@ -53,15 +53,15 @@ export function HUD({ onPause, onMoveLeft, onMoveRight, onJump, onSlide }) {
   const muted = useGameStore((s) => s.muted);
   const toggleMute = useGameStore((s) => s.toggleMute);
   const activeChaserId = useGameStore((s) => s.activeChaserId);
-  const stumbles = useGameStore((s) => s.stumbles);
+  const chaserState = useGameStore((s) => s.chaserState);
   const stumbleTimer = useGameStore((s) => s.stumbleTimer);
-  const chaserDistance = useGameStore((s) => s.chaserDistance);
 
   const activeChaser = getChaserById(activeChaserId);
-  const dangerPct = Math.round((1 - Math.max(0, Math.min(1, chaserDistance))) * 100);
+  const showChaserBar = chaserState !== 'HIDDEN';
+  const isDanger = chaserState === 'ARRIVING' || chaserState === 'CHASING';
   const stumblePct = Math.max(
     0,
-    Math.min(100, (stumbleTimer / CHASER_CONFIG.stumbleWindowSec) * 100)
+    Math.min(100, (stumbleTimer / CHASER_CONFIG.CHASE_DURATION) * 100)
   );
 
   useEffect(() => {
@@ -121,43 +121,41 @@ export function HUD({ onPause, onMoveLeft, onMoveRight, onJump, onSlide }) {
           </div>
         </div>
 
-        {/* Chaser Proximity / Stumble Danger Bar */}
-        <div
-          className={`comic-card flex w-44 items-center gap-2 rounded-xl px-2.5 py-1.5 backdrop-blur-sm sm:w-52 ${
-            stumbles >= 1 ? 'bg-rose-950/90' : 'bg-slate-900/80'
-          }`}
-        >
-          <img
-            src={activeChaser.image}
-            alt={activeChaser.name}
-            className={`h-7 w-7 shrink-0 rounded-full border-2 border-slate-900 object-cover ${
-              stumbles >= 1 ? 'animate-bounce' : ''
+        {/* Chaser Proximity / Stumble Danger Bar (hidden until chaser arrives!) */}
+        {showChaserBar && (
+          <div
+            className={`comic-card flex w-44 items-center gap-2 rounded-xl px-2.5 py-1.5 backdrop-blur-sm sm:w-52 ${
+              isDanger ? 'bg-rose-950/90' : 'bg-slate-900/80'
             }`}
-            style={{ backgroundColor: activeChaser.bodyColor }}
-          />
-          <div className="min-w-0 flex-1">
-            <div className="mb-0.5 flex items-center justify-between text-[10px] font-black tracking-wide uppercase">
-              <span className={stumbles >= 1 ? 'text-rose-300' : 'text-slate-200'}>
-                {stumbles >= 1 ? `1 HIT LEFT!` : activeChaser.name}
-              </span>
-              <span className="text-yellow-300">
-                {stumbles >= 1 ? `${stumbleTimer.toFixed(1)}s` : `${dangerPct}%`}
-              </span>
-            </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-700">
-              <div
-                className={`h-full rounded-full transition-[width] duration-100 ${
-                  stumbles >= 1
-                    ? 'bg-rose-500'
-                    : dangerPct > 65
-                    ? 'bg-amber-400'
-                    : 'bg-lime-400'
-                }`}
-                style={{ width: `${stumbles >= 1 ? stumblePct : dangerPct}%` }}
-              />
+          >
+            <img
+              src={activeChaser.image}
+              alt={activeChaser.name}
+              className={`h-7 w-7 shrink-0 rounded-full border-2 border-slate-900 object-cover ${
+                isDanger ? 'animate-bounce' : ''
+              }`}
+              style={{ backgroundColor: activeChaser.bodyColor }}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="mb-0.5 flex items-center justify-between text-[10px] font-black tracking-wide uppercase">
+                <span className={isDanger ? 'text-rose-300' : 'text-lime-300'}>
+                  {isDanger ? '1 HIT LEFT!' : 'ESCAPED!'}
+                </span>
+                <span className="text-yellow-300">
+                  {isDanger ? `${stumbleTimer.toFixed(1)}s` : 'BYE!'}
+                </span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-slate-700">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-100 ${
+                    isDanger ? 'bg-rose-500' : 'bg-lime-400'
+                  }`}
+                  style={{ width: `${isDanger ? stumblePct : 0}%` }}
+                />
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Active power-up timer bars */}
         <div className="flex flex-col gap-1.5">

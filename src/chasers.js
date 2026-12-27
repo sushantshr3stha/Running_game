@@ -8,32 +8,47 @@
  */
 
 export const CHASER_CONFIG = {
-  // Distance along Z behind the player (player is at z = 0, chase cam is at z ~ 11.4)
-  caughtZ: 0.75, // game over catch position
-  stumbleZ: 1.55, // right behind player after 1st stumble
-  baseZ: 3.35, // normal visible running position behind player
-  farZ: 4.9, // pushed back after power-up / long clean run
+  // State-machine timings (seconds)
+  CHASE_DURATION: 10.0, // how long the chaser stays behind the player after 1st stumble
+  ARRIVE_DURATION: 0.55, // how fast the chaser sprints in from behind the camera
+  LEAVE_DURATION: 1.1, // how smoothly the chaser falls back and disappears
+  stumbleInvulnerableSec: 1.0, // prevents double hits from the same obstacle
 
-  // Timing & recovery
-  stumbleWindowSec: 10.0, // 2nd crash within 10s = caught!
+  // Distance along Z behind the player (player is at z = 0, chase cam is at z ~ 11.4)
+  arriveStartZ: 12.6, // off-screen behind camera when arriving
+  leaveEndZ: 13.0, // off-screen behind camera when leaving
+  caughtZ: 0.75, // game over catch position
+  stumbleZ: 2.15, // close spot behind player while ARRIVING / CHASING
+  baseZ: 2.35, // normal CHASING distance behind player
+  farZ: 4.5, // pushed back after power-up during chase
+
+  // Timing & stumble slowdown
+  stumbleWindowSec: 10.0, // alias kept in sync with CHASE_DURATION
   stumbleSlowFactor: 0.74, // temporary speed drop on 1st stumble
   stumbleSlowDuration: 1.15, // seconds slowed
-  recoveryDelaySec: 2.0, // time after stumble before chaser slowly drops back
-  recoveryRate: 0.28, // Z units/sec the chaser falls back while player runs clean
-  powerUpPushback: 1.25, // Z units pushed back on any power-up pickup
-  shieldSavePushback: 1.65, // extra pushback when shield eats a hit
+  recoveryDelaySec: 2.0, // time after stumble before chaser slightly eases back
+  recoveryRate: 0.14, // gentle Z units/sec pullback while player runs clean
+  powerUpPushback: 1.15, // Z units pushed back on any power-up pickup during chase
+  shieldSavePushback: 1.5, // extra pushback when shield eats a hit during chase
   caughtFreezeSec: 1.15, // dramatic freeze-frame + face zoom before Game Over modal
 
-  // Speech bubble cadence (seconds)
-  speechMinInterval: 5.5,
-  speechMaxInterval: 9.5,
-  speechDuration: 2.4,
+  // Speech bubble cadence (seconds, active ONLY during CHASING)
+  speechMinInterval: 3.6,
+  speechMaxInterval: 5.8,
+  speechDuration: 2.3,
 
-  // Thrown / spawned attack tuning
-  firstAttackDelay: 4.2,
+  // Thrown / spawned attack tuning (active ONLY during CHASING)
+  firstAttackDelay: 1.6,
   rentCoinPenalty: 35, // score lost when player accidentally grabs landlord's rent coin
   flashDuration: 1.15, // Influencer ring-light flash fade duration
 };
+
+export const LEAVING_LINES = [
+  "I'll get you next time!",
+  'Saved by the bell, no cap!',
+  'Consider yourself lucky!',
+  "We're not done yet!",
+];
 
 export const GENERAL_CHASER_LINES = [
   "No cap, I'm catching you!",

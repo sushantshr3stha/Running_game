@@ -9,6 +9,7 @@ import { useGameStore } from '../store/useGameStore.js';
  */
 export function ChaserBubble() {
   const speech = useGameStore((s) => s.chaserSpeech);
+  const chaserState = useGameStore((s) => s.chaserState);
   const phase = useGameStore((s) => s.phase);
   const bubbleRef = useRef(null);
 
@@ -42,7 +43,7 @@ export function ChaserBubble() {
     );
   }, [speech]);
 
-  if (!speech || phase !== 'playing') return null;
+  if (!speech || phase !== 'playing' || chaserState === 'HIDDEN') return null;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-44 z-25 flex justify-center px-4 sm:bottom-10">

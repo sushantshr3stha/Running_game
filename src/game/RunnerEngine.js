@@ -5,6 +5,7 @@ import {
   CHASER_CONFIG,
   BRUH_REACTIONS,
   CAUGHT_TITLES,
+  LEAVING_LINES,
   getChaserById,
   pickRandomChaser,
 } from '../chasers.js';
@@ -74,20 +75,22 @@ export class RunnerEngine {
     this.invulnerableTimer = 0;
     this.lastSpeedMilestone = 0;
 
-    // Chaser state
+    // Chaser state machine: 'HIDDEN' | 'ARRIVING' | 'CHASING' | 'LEAVING' | 'CAUGHT'
+    this.chaserState = 'HIDDEN';
     this.activeChaser = getChaserById(useGameStore.getState().activeChaserId);
-    this.chaserZ = CHASER_CONFIG.baseZ;
-    this.targetChaserZ = CHASER_CONFIG.baseZ;
+    this.chaserMotion = { z: CHASER_CONFIG.leaveEndZ };
+    this.chaserZ = CHASER_CONFIG.leaveEndZ;
+    this.targetChaserZ = CHASER_CONFIG.stumbleZ;
     this.chaserX = 0;
     this.chaserAnimTime = 0;
     this.chaserMood = 'chase';
     this.chaserMoodTimer = 0;
     this.stumbles = 0;
-    this.stumbleTimer = 0;
+    this.chaseTimer = 0;
     this.stumbleSlowTimer = 0;
     this.recoveryDelayTimer = 0;
-    this.speechTimer = 3.2;
-    this.attackTimer = CHASER_CONFIG.firstAttackDelay;
+    this.speechTimer = 0;
+    this.attackTimer = 0;
     this.caughtInProgress = false;
     this.caughtTimer = 0;
     this.pendingCaughtReason = '';
@@ -177,9 +180,10 @@ export class RunnerEngine {
     this.player = createPlayerCharacter(skin, this.textureLoader);
     this.scene.add(this.player.root);
 
-    // Chaser character (runs behind the player at +Z)
+    // Chaser character (pooled in scene, HIDDEN by default until first stumble!)
     this.chaser = createChaserCharacter(this.activeChaser, this.textureLoader);
     this.chaser.root.position.set(0, 0, this.chaserZ);
+    this.chaser.root.visible = false;
     this.scene.add(this.chaser.root);
 
     // Particle burst container (simple pooled spheres)
@@ -404,6 +408,198 @@ export class RunnerEngine {
     this.container.addEventListener('pointermove', this._onPointerMove);
   }
 
+  _clearChaserTweens() {
+    gsap.killTweensOf(this.chaserMotion);
+    gsap.killTweensOf(this.caughtZoomProgress);
+    gsap.killTweensOf(this.chaser.root.position);
+    gsap.killTweensOf(this.chaser.ringLight.scale);
+    gsap.killTweensOf(this.chaser.rig.scale);
+    gsap.killTweensOf(this.chaser.rig.rotation);
+    gsap.killTweensOf(this.chaser.headGroup.rotation);
+    gsap.killTweensOf(this.chaser.leftArmPivot.rotation);
+    gsap.killTweensOf(this.chaser.rightArmPivot.rotation);
+  }
+
+  _resetChaserPose() {
+    this.chaser.ringLight.scale.set(1, 1, 1);
+    this.chaser.rig.position.set(0, 0, 0);
+    this.chaser.rig.scale.set(1, 1, 1);
+    this.chaser.rig.rotation.set(0, 0, 0);
+    this.chaser.headGroup.rotation.set(0, 0, 0);
+    this.chaser.leftArmPivot.rotation.set(0, 0, 0);
+    this.chaser.rightArmPivot.rotation.set(0, 0, 0);
+  }
+
+  /**
+   * Central chaser state machine:
+   * HIDDEN -> ARRIVING -> CHASING -> LEAVING -> HIDDEN
+   * ARRIVING / CHASING -> CAUGHT (on second crash)
+   */
+  _setChaserState(nextState, opts = {}) {
+    const prevState = this.chaserState;
+    this.chaserState = nextState;
+    const store = useGameStore.getState();
+
+    // Always clear previous chaser tweens on state transitions so nothing leaks
+    this._clearChaserTweens();
+    console.log('[chaser-state]', `${prevState} -> ${nextState}`, {
+      chaser: this.activeChaser?.id,
+      stumbles: this.stumbles,
+    });
+
+    if (nextState === 'HIDDEN') {
+      this.chaser.root.visible = false;
+      this._resetChaserPose();
+      this.chaserMotion.z = CHASER_CONFIG.leaveEndZ;
+      this.chaserZ = CHASER_CONFIG.leaveEndZ;
+      this.targetChaserZ = CHASER_CONFIG.stumbleZ;
+      this.chaserMood = 'chase';
+      this.chaserMoodTimer = 0;
+      this.stumbles = 0;
+      this.chaseTimer = 0;
+      this.stumbleSlowTimer = 0;
+      this.recoveryDelayTimer = 0;
+      this.speechTimer = 0;
+      this.attackTimer = 0;
+      store.clearChaserSpeech();
+      store.syncRunStats({
+        score: Math.floor(this.scoreFloat),
+        distance: Math.floor(this.distance),
+        speed: this.speed,
+        powerUps: { ...this.powerUpTimers },
+        chaserState: 'HIDDEN',
+        stumbles: 0,
+        stumbleTimer: 0,
+        chaserDistance: 1,
+        chaserMood: 'chase',
+      });
+      return;
+    }
+
+    if (nextState === 'ARRIVING') {
+      // Pick the chaser NOW (when it arrives), not at game start!
+      this._selectChaserForRun();
+      this._resetChaserPose();
+      this.chaser.root.visible = true;
+      this.chaserX = this.playerX;
+      this.chaserMotion.z = CHASER_CONFIG.arriveStartZ;
+      this.chaserZ = CHASER_CONFIG.arriveStartZ;
+      this.targetChaserZ = CHASER_CONFIG.stumbleZ;
+      this.chaser.root.position.set(this.chaserX, 0, this.chaserZ);
+
+      this.stumbles = 1;
+      this.chaseTimer = CHASER_CONFIG.CHASE_DURATION;
+      this.stumbleSlowTimer = CHASER_CONFIG.stumbleSlowDuration;
+      this.recoveryDelayTimer = CHASER_CONFIG.recoveryDelaySec;
+      this.invulnerableTimer = CHASER_CONFIG.stumbleInvulnerableSec;
+      this.chaserMood = 'chase';
+      this.chaserMoodTimer = 0;
+      this.speechTimer = 0;
+      this.attackTimer = 0;
+
+      soundManager.play('vineBoom');
+      soundManager.play('crash');
+      if (Math.random() < 0.75) soundManager.play('voiceShout');
+      this._triggerShake(0.55, 0.36);
+      this._spawnBurst(this.playerX, this.playerY + 0.9, 0, 0xfacc15, 14);
+
+      gsap.fromTo(
+        this.player.rig.rotation,
+        { x: 0.42, z: 0.38 },
+        { x: 0, z: 0, duration: 0.48, ease: 'elastic.out(1, 0.45)', overwrite: 'auto' }
+      );
+      gsap.fromTo(
+        this.chaser.rig.scale,
+        { x: 1.16, y: 1.16, z: 1.16 },
+        { x: 1, y: 1, z: 1, duration: 0.36, ease: 'back.out(2)' }
+      );
+      gsap.to(this.chaserMotion, {
+        z: CHASER_CONFIG.stumbleZ,
+        duration: CHASER_CONFIG.ARRIVE_DURATION,
+        ease: 'power3.out',
+        onComplete: () => {
+          if (!this.disposed && this.running && this.chaserState === 'ARRIVING') {
+            this._setChaserState('CHASING');
+          }
+        },
+      });
+
+      store.setChaserState('ARRIVING');
+      store.triggerMemePopup('BRUH', 'red');
+      store.triggerChaserSpeech(pickRandom(this.activeChaser.speechLines), this.activeChaser, false);
+      return;
+    }
+
+    if (nextState === 'CHASING') {
+      this.chaser.root.visible = true;
+      this.chaserZ = this.chaserMotion.z;
+      this.targetChaserZ = Math.max(CHASER_CONFIG.stumbleZ, this.chaserMotion.z);
+      this.speechTimer = 1.8;
+      this.attackTimer = CHASER_CONFIG.firstAttackDelay;
+      store.setChaserState('CHASING');
+      return;
+    }
+
+    if (nextState === 'LEAVING') {
+      this.chaser.root.visible = true;
+      this.chaserMood = 'chase';
+      this.chaserMoodTimer = 0;
+      this.chaseTimer = 0;
+      this.speechTimer = 0;
+      this.attackTimer = 0;
+      this.chaserMotion.z = this.chaserZ;
+      store.setChaserState('LEAVING');
+      store.triggerChaserSpeech(pickRandom(LEAVING_LINES), this.activeChaser, false);
+
+      gsap.to(this.chaserMotion, {
+        z: CHASER_CONFIG.leaveEndZ,
+        duration: CHASER_CONFIG.LEAVE_DURATION,
+        ease: 'power2.in',
+        onComplete: () => {
+          if (!this.disposed && this.chaserState === 'LEAVING') {
+            this._setChaserState('HIDDEN');
+          }
+        },
+      });
+      return;
+    }
+
+    if (nextState === 'CAUGHT') {
+      this.chaser.root.visible = true;
+      this.running = false;
+      this.caughtInProgress = true;
+      this.caughtTimer = CHASER_CONFIG.caughtFreezeSec;
+      this.pendingCaughtReason = opts.reason || 'You got bonked';
+      this.pendingCaughtTitle = pickRandom(CAUGHT_TITLES);
+      this.chaserMood = 'caught';
+      this.chaserMotion.z = this.chaserZ;
+      this.chaseTimer = 0;
+      this.speechTimer = 0;
+      this.attackTimer = 0;
+
+      soundManager.pauseBgm();
+      soundManager.play('vineBoom');
+      soundManager.play('caughtHorn');
+      this._triggerShake(0.75, 0.42);
+      this._spawnBurst(this.playerX, this.playerY + 1.1, 0, 0xf43f5e, 20);
+
+      gsap.killTweensOf(this.player.rig.rotation);
+      gsap.to(this.player.rig.rotation, { x: -0.75, z: 0.35, duration: 0.25, ease: 'power2.out' });
+      gsap.to(this.player.rig.position, { y: 0.35, duration: 0.14, yoyo: true, repeat: 1 });
+      gsap.to(this.chaser.root.position, { z: CHASER_CONFIG.caughtZ, x: this.playerX, duration: 0.22, ease: 'power3.out' });
+      gsap.fromTo(
+        this.chaser.rig.scale,
+        { x: 1.25, y: 1.25, z: 1.25 },
+        { x: 1.08, y: 1.08, z: 1.08, duration: 0.35, ease: 'back.out(2)' }
+      );
+      gsap.to(this.caughtZoomProgress, { t: 1, duration: 0.65, ease: 'power3.out' });
+
+      store.setChaserState('CAUGHT');
+      store.triggerMemePopup(this.pendingCaughtTitle.toUpperCase(), 'red');
+      store.triggerChaserSpeech(pickRandom(this.activeChaser.speechLines), this.activeChaser, false);
+    }
+  }
+
   start() {
     this.lowPool.releaseAll();
     this.highPool.releaseAll();
@@ -414,19 +610,9 @@ export class RunnerEngine {
 
     gsap.killTweensOf(this);
     gsap.killTweensOf(this.shakeOffset);
-    gsap.killTweensOf(this.caughtZoomProgress);
     gsap.killTweensOf(this.player.rig.scale);
     gsap.killTweensOf(this.player.rig.rotation);
     gsap.killTweensOf(this.player.rig.position);
-    gsap.killTweensOf(this.chaser.root.position);
-    gsap.killTweensOf(this.chaser.ringLight.scale);
-    gsap.killTweensOf(this.chaser.rig.scale);
-    gsap.killTweensOf(this.chaser.rig.rotation);
-    gsap.killTweensOf(this.chaser.headGroup.rotation);
-    gsap.killTweensOf(this.chaser.leftArmPivot.rotation);
-    gsap.killTweensOf(this.chaser.rightArmPivot.rotation);
-
-    this._selectChaserForRun();
 
     this.running = true;
     this.paused = false;
@@ -454,33 +640,14 @@ export class RunnerEngine {
     this.invulnerableTimer = 0;
     this.powerUpTimers = { magnet: 0, shield: 0, double: 0 };
 
-    // Reset chaser position & timers
-    this.chaserZ = CHASER_CONFIG.baseZ;
-    this.targetChaserZ = CHASER_CONFIG.baseZ;
-    this.chaserX = this.playerX;
-    this.chaserMood = 'chase';
-    this.chaserMoodTimer = 0;
-    this.stumbles = 0;
-    this.stumbleTimer = 0;
-    this.stumbleSlowTimer = 0;
-    this.recoveryDelayTimer = 0;
-    this.speechTimer = 2.6;
-    this.attackTimer = CHASER_CONFIG.firstAttackDelay;
-
     this.player.root.position.set(0, 0, 0);
     this.player.rig.position.set(0, 0, 0);
     this.player.rig.scale.set(1, 1, 1);
     this.player.rig.rotation.set(0, 0, 0);
     this.player.rig.visible = true;
 
-    this.chaser.root.position.set(0, 0, this.chaserZ);
-    this.chaser.ringLight.scale.set(1, 1, 1);
-    this.chaser.rig.position.set(0, 0, 0);
-    this.chaser.rig.scale.set(1, 1, 1);
-    this.chaser.rig.rotation.set(0, 0, 0);
-    this.chaser.headGroup.rotation.set(0, 0, 0);
-    this.chaser.leftArmPivot.rotation.set(0, 0, 0);
-    this.chaser.rightArmPivot.rotation.set(0, 0, 0);
+    // Reset chaser state machine to HIDDEN (never visible at game start!)
+    this._setChaserState('HIDDEN');
 
     // Pre-populate track ahead so action begins immediately
     this.nextSpawnZ = -34;
@@ -489,22 +656,19 @@ export class RunnerEngine {
       this.nextSpawnZ -= this._computeNextGap();
     }
 
-    // Opening hype line from the chaser!
-    const introLine = pickRandom(this.activeChaser.speechLines);
-    useGameStore.getState().triggerChaserSpeech(introLine, this.activeChaser, false);
-    if (Math.random() < 0.65) soundManager.play('voiceShout');
-
     soundManager.playBgm();
   }
 
   pause() {
     this.paused = true;
+    gsap.getTweensOf(this.chaserMotion).forEach((t) => t.pause());
     soundManager.pauseBgm();
   }
 
   resume() {
     this.paused = false;
     this.lastTime = performance.now();
+    gsap.getTweensOf(this.chaserMotion).forEach((t) => t.resume());
     soundManager.playBgm();
   }
 
@@ -515,14 +679,9 @@ export class RunnerEngine {
     this.caughtInProgress = false;
     this.caughtTimer = 0;
     this.caughtZoomProgress.t = 0;
-    gsap.killTweensOf(this.caughtZoomProgress);
     gsap.killTweensOf(this.player.rig.rotation);
     gsap.killTweensOf(this.player.rig.position);
     gsap.killTweensOf(this.player.rig.scale);
-    gsap.killTweensOf(this.chaser.rig.rotation);
-    gsap.killTweensOf(this.chaser.root.position);
-    gsap.killTweensOf(this.chaser.ringLight.scale);
-    gsap.killTweensOf(this.chaser.rig.scale);
     this.lowPool.releaseAll();
     this.highPool.releaseAll();
     this.fullPool.releaseAll();
@@ -534,21 +693,12 @@ export class RunnerEngine {
     this.playerX = getLaneX(this.lane);
     this.playerY = 0;
     this.camTilt = 0;
-    this.chaserZ = CHASER_CONFIG.baseZ;
-    this.targetChaserZ = CHASER_CONFIG.baseZ;
-    this.chaserX = 0;
-    this.stumbles = 0;
-    this.stumbleTimer = 0;
     this.player.root.position.set(0, 0, 0);
     this.player.rig.position.set(0, 0, 0);
     this.player.rig.rotation.set(0, 0, 0);
     this.player.rig.scale.set(1, 1, 1);
     this.player.rig.visible = true;
-    this.chaser.root.position.set(0, 0, this.chaserZ);
-    this.chaser.ringLight.scale.set(1, 1, 1);
-    this.chaser.rig.position.set(0, 0, 0);
-    this.chaser.rig.rotation.set(0, 0, 0);
-    this.chaser.rig.scale.set(1, 1, 1);
+    this._setChaserState('HIDDEN');
     soundManager.pauseBgm();
   }
 
@@ -788,6 +938,9 @@ export class RunnerEngine {
   }
 
   _triggerChaserBruh(pushback = CHASER_CONFIG.powerUpPushback) {
+    // Only react when the chaser is actively pursuing (never appear out of HIDDEN!)
+    if (this.chaserState !== 'ARRIVING' && this.chaserState !== 'CHASING') return;
+
     const store = useGameStore.getState();
     this.targetChaserZ = Math.min(CHASER_CONFIG.farZ, this.targetChaserZ + pushback);
     this.chaserMood = 'bruh';
@@ -813,7 +966,14 @@ export class RunnerEngine {
   }
 
   _triggerChaserAttack() {
-    if (!this.running || this.paused || this.gameOver) return;
+    if (
+      !this.running ||
+      this.paused ||
+      this.gameOver ||
+      this.chaserState !== 'CHASING'
+    ) {
+      return;
+    }
     const chaser = this.activeChaser;
     const store = useGameStore.getState();
     this.chaserMood = 'attack';
@@ -1047,107 +1207,53 @@ export class RunnerEngine {
     };
     const reason = customReason || reasons[obstacleType] || 'You got bonked';
 
-    // 1st CRASH -> STUMBLE! Chaser catches right up behind you for 10 seconds.
-    if (this.stumbles === 0) {
-      this.stumbles = 1;
-      this.stumbleTimer = CHASER_CONFIG.stumbleWindowSec;
-      this.stumbleSlowTimer = CHASER_CONFIG.stumbleSlowDuration;
-      this.recoveryDelayTimer = CHASER_CONFIG.recoveryDelaySec;
-      this.invulnerableTimer = 1.25;
-      this.targetChaserZ = CHASER_CONFIG.stumbleZ;
-      this.chaserMood = 'chase';
-
-      soundManager.play('vineBoom');
-      soundManager.play('crash');
-      this._triggerShake(0.55, 0.36);
-      this._spawnBurst(this.playerX, this.playerY + 0.9, 0, 0xfacc15, 14);
-
-      // Goofy stumble wobble on player
-      gsap.fromTo(
-        this.player.rig.rotation,
-        { x: 0.42, z: 0.38 },
-        { x: 0, z: 0, duration: 0.48, ease: 'elastic.out(1, 0.45)', overwrite: 'auto' }
-      );
-      gsap.fromTo(
-        this.chaser.rig.scale,
-        { x: 1.16, y: 1.16, z: 1.16 },
-        { x: 1, y: 1, z: 1, duration: 0.32, ease: 'back.out(2)' }
-      );
-
-      store.triggerMemePopup('BRUH', 'red');
-      store.triggerChaserSpeech(pickRandom(this.activeChaser.speechLines), this.activeChaser, false);
+    // Crash while HIDDEN (or LEAVING) -> 1st stumble, chaser ARRIVES!
+    if (this.chaserState === 'HIDDEN' || this.chaserState === 'LEAVING') {
+      this._setChaserState('ARRIVING');
       return;
     }
 
-    // 2nd CRASH within the stumble window -> CAUGHT! Freeze-frame + zoom on face!
-    this.running = false;
-    this.caughtInProgress = true;
-    this.caughtTimer = CHASER_CONFIG.caughtFreezeSec;
-    this.pendingCaughtReason = reason;
-    this.pendingCaughtTitle = pickRandom(CAUGHT_TITLES);
-    this.chaserMood = 'caught';
-    this.targetChaserZ = CHASER_CONFIG.caughtZ;
-
-    soundManager.pauseBgm();
-    soundManager.play('vineBoom');
-    soundManager.play('caughtHorn');
-    this._triggerShake(0.75, 0.42);
-    this._spawnBurst(this.playerX, this.playerY + 1.1, 0, 0xf43f5e, 20);
-
-    // Funny caught lunge & dramatic player flop
-    gsap.killTweensOf(this.player.rig.rotation);
-    gsap.to(this.player.rig.rotation, { x: -0.75, z: 0.35, duration: 0.25, ease: 'power2.out' });
-    gsap.to(this.player.rig.position, { y: 0.35, duration: 0.14, yoyo: true, repeat: 1 });
-    gsap.to(this.chaser.root.position, { z: CHASER_CONFIG.caughtZ, x: this.playerX, duration: 0.22, ease: 'power3.out' });
-    gsap.fromTo(
-      this.chaser.rig.scale,
-      { x: 1.25, y: 1.25, z: 1.25 },
-      { x: 1.08, y: 1.08, z: 1.08, duration: 0.35, ease: 'back.out(2)' }
-    );
-    gsap.to(this.caughtZoomProgress, { t: 1, duration: 0.65, ease: 'power3.out' });
-
-    store.triggerMemePopup(this.pendingCaughtTitle.toUpperCase(), 'red');
-    store.triggerChaserSpeech(pickRandom(this.activeChaser.speechLines), this.activeChaser, false);
+    // Crash while ARRIVING or CHASING -> CAUGHT! Game over!
+    if (this.chaserState === 'ARRIVING' || this.chaserState === 'CHASING') {
+      this._setChaserState('CAUGHT', { reason });
+    }
   }
 
   _updateChaser(dt) {
-    // Update timers while playing
-    if (this.running) {
-      if (this.chaserMoodTimer > 0) {
-        this.chaserMoodTimer -= dt;
-        if (this.chaserMoodTimer <= 0) this.chaserMood = 'chase';
-      }
+    if (this.chaserState === 'HIDDEN') {
+      this.chaser.root.visible = false;
+      return;
+    }
 
-      if (this.stumbleSlowTimer > 0) {
-        this.stumbleSlowTimer = Math.max(0, this.stumbleSlowTimer - dt);
-      }
+    // Keep slowdown timer ticking while running
+    if (this.running && this.stumbleSlowTimer > 0) {
+      this.stumbleSlowTimer = Math.max(0, this.stumbleSlowTimer - dt);
+    }
 
-      // Stumble danger window countdown + slow recovery fallback
-      if (this.stumbles >= 1) {
-        this.stumbleTimer = Math.max(0, this.stumbleTimer - dt);
-        if (this.recoveryDelayTimer > 0) {
-          this.recoveryDelayTimer -= dt;
-        } else {
-          this.targetChaserZ = Math.min(
-            CHASER_CONFIG.baseZ,
-            this.targetChaserZ + CHASER_CONFIG.recoveryRate * dt
-          );
-        }
-        if (this.stumbleTimer <= 0) {
-          this.stumbles = 0;
-          this.targetChaserZ = Math.max(this.targetChaserZ, CHASER_CONFIG.baseZ);
-        }
+    if (this.running && this.chaserMoodTimer > 0) {
+      this.chaserMoodTimer -= dt;
+      if (this.chaserMoodTimer <= 0) this.chaserMood = 'chase';
+    }
+
+    if (this.chaserState === 'ARRIVING' && this.running) {
+      this.chaseTimer = Math.max(0, this.chaseTimer - dt);
+      const followRate = 9.0 * (this.activeChaser?.speed || 1);
+      this.chaserX += (this.playerX - this.chaserX) * (1 - Math.exp(-followRate * dt));
+      this.chaserZ = this.chaserMotion.z;
+      this.chaser.root.position.set(this.chaserX, 0, this.chaserZ);
+    } else if (this.chaserState === 'CHASING' && this.running) {
+      this.chaseTimer = Math.max(0, this.chaseTimer - dt);
+
+      if (this.recoveryDelayTimer > 0) {
+        this.recoveryDelayTimer -= dt;
       } else {
-        // Slowly settle toward baseZ (or stay pushed back after power-up)
-        const settleRate = this.targetChaserZ > CHASER_CONFIG.baseZ ? 0.16 : 0.28;
-        if (this.targetChaserZ > CHASER_CONFIG.baseZ) {
-          this.targetChaserZ = Math.max(CHASER_CONFIG.baseZ, this.targetChaserZ - settleRate * dt);
-        } else if (this.targetChaserZ < CHASER_CONFIG.baseZ) {
-          this.targetChaserZ = Math.min(CHASER_CONFIG.baseZ, this.targetChaserZ + settleRate * dt);
-        }
+        this.targetChaserZ = Math.min(
+          CHASER_CONFIG.baseZ + 0.85,
+          this.targetChaserZ + CHASER_CONFIG.recoveryRate * dt
+        );
       }
 
-      // Speech bubble cadence
+      // Speech bubble cadence (ONLY during CHASING)
       this.speechTimer -= dt;
       if (this.speechTimer <= 0) {
         this.speechTimer =
@@ -1158,34 +1264,38 @@ export class RunnerEngine {
         if (Math.random() < 0.45) soundManager.play('voiceShout');
       }
 
-      // Signature chaser special attack cadence
+      // Signature chaser special attack cadence (ONLY during CHASING)
       this.attackTimer -= dt;
       if (this.attackTimer <= 0) {
         this.attackTimer = this.activeChaser.attackInterval * (0.9 + Math.random() * 0.25);
         this._triggerChaserAttack();
       }
-    }
 
-    // Smoothly track player X & target Z (Gym Bro tracks snappier!)
-    if (!this.caughtInProgress && !this.gameOver) {
+      // Track player X & target Z
       const followRate = 7.5 * (this.activeChaser?.speed || 1);
-      const xLerp = 1 - Math.exp(-followRate * dt);
-      this.chaserX += (this.playerX - this.chaserX) * xLerp;
+      this.chaserX += (this.playerX - this.chaserX) * (1 - Math.exp(-followRate * dt));
+      this.chaserZ += (this.targetChaserZ - this.chaserZ) * (1 - Math.exp(-4.8 * dt));
+      this.chaserMotion.z = this.chaserZ;
+      this.chaser.root.position.set(this.chaserX, 0, this.chaserZ);
 
-      const zGoal = this.running ? this.targetChaserZ : CHASER_CONFIG.baseZ + 0.6;
-      const zLerp = 1 - Math.exp(-4.8 * dt);
-      this.chaserZ += (zGoal - this.chaserZ) * zLerp;
-
+      // Survived CHASE_DURATION without another crash -> LEAVING!
+      if (this.chaseTimer <= 0) {
+        this._setChaserState('LEAVING');
+      }
+    } else if (this.chaserState === 'LEAVING') {
+      this.chaserX += (this.playerX - this.chaserX) * (1 - Math.exp(-4.5 * dt));
+      this.chaserZ = this.chaserMotion.z;
       this.chaser.root.position.set(this.chaserX, 0, this.chaserZ);
     }
 
-    // Limb run cycle
-    const speedFactor = this.activeChaser?.speed || 1;
+    // Limb run cycle (slower as chaser leaves, frozen when caught)
+    const speedFactor = (this.activeChaser?.speed || 1) * (this.chaserState === 'LEAVING' ? 0.6 : 1);
     const animSpeed = (10 + (this.speed / GAME_CONFIG.baseSpeed) * 6.5) * speedFactor;
-    this.chaserAnimTime += dt * (this.running ? animSpeed : this.caughtInProgress ? 0 : 4.5);
-    const swing = this.caughtInProgress
-      ? 0.25
-      : Math.sin(this.chaserAnimTime) * (this.running ? 0.92 : 0.35);
+    this.chaserAnimTime += dt * (this.caughtInProgress || this.gameOver ? 0 : animSpeed);
+    const swing =
+      this.caughtInProgress || this.gameOver
+        ? 0.25
+        : Math.sin(this.chaserAnimTime) * (this.chaserState === 'LEAVING' ? 0.55 : 0.92);
 
     this.chaser.leftLegPivot.rotation.x = swing;
     this.chaser.rightLegPivot.rotation.x = -swing;
@@ -1193,12 +1303,10 @@ export class RunnerEngine {
       this.chaser.leftArmPivot.rotation.x = -swing * 0.85;
       this.chaser.rightArmPivot.rotation.x = swing * 0.85;
     }
-    this.chaser.rig.position.y = this.running
-      ? Math.abs(Math.sin(this.chaserAnimTime)) * 0.16
-      : 0;
-    this.chaser.headGroup.rotation.z = this.running
-      ? Math.sin(this.chaserAnimTime * 0.5) * 0.1
-      : 0;
+    this.chaser.rig.position.y =
+      this.caughtInProgress || this.gameOver ? 0 : Math.abs(Math.sin(this.chaserAnimTime)) * 0.16;
+    this.chaser.headGroup.rotation.z =
+      this.caughtInProgress || this.gameOver ? 0 : Math.sin(this.chaserAnimTime * 0.5) * 0.1;
   }
 
   _updateParticles(dt) {
@@ -1622,17 +1730,17 @@ export class RunnerEngine {
           distance: Math.floor(this.distance),
           speed: this.speed,
           powerUps: { ...this.powerUpTimers },
+          chaserState: this.chaserState,
           stumbles: this.stumbles,
-          stumbleTimer: this.stumbleTimer,
-          chaserDistance: normDist,
+          stumbleTimer: this.chaseTimer,
+          chaserDistance: this.chaserState === 'HIDDEN' ? 1 : normDist,
           chaserMood: this.chaserMood,
         });
       }
     } else if (!this.gameOver) {
-      // Idle gentle jog on the menu screen
+      // Idle gentle jog on the menu screen (chaser stays HIDDEN!)
       this.env.update(dt, 7);
       this._updatePlayer(dt);
-      this._updateChaser(dt);
     }
 
     this._updateParticles(dt);
@@ -1645,17 +1753,10 @@ export class RunnerEngine {
     cancelAnimationFrame(this.rafId);
     gsap.killTweensOf(this);
     gsap.killTweensOf(this.shakeOffset);
-    gsap.killTweensOf(this.caughtZoomProgress);
     gsap.killTweensOf(this.player.rig.scale);
     gsap.killTweensOf(this.player.rig.rotation);
     gsap.killTweensOf(this.player.rig.position);
-    gsap.killTweensOf(this.chaser.root.position);
-    gsap.killTweensOf(this.chaser.ringLight.scale);
-    gsap.killTweensOf(this.chaser.rig.scale);
-    gsap.killTweensOf(this.chaser.rig.rotation);
-    gsap.killTweensOf(this.chaser.headGroup.rotation);
-    gsap.killTweensOf(this.chaser.leftArmPivot.rotation);
-    gsap.killTweensOf(this.chaser.rightArmPivot.rotation);
+    this._clearChaserTweens();
     window.removeEventListener('resize', this._onResize);
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('pointerup', this._onPointerUp);

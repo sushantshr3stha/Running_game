@@ -82,11 +82,13 @@ export const useGameStore = create((set, get) => ({
   selectedChaser: initialSelectedChaser, // 'random' or a specific chaser ID
   muted: initialMuted,
 
-  // Chaser runtime state (synced from RunnerEngine)
+  // Chaser runtime state machine (synced from RunnerEngine)
+  // 'HIDDEN' | 'ARRIVING' | 'CHASING' | 'LEAVING' | 'CAUGHT'
+  chaserState: 'HIDDEN',
   activeChaserId: CHASERS[0].id,
   stumbles: 0, // 0, 1, or 2 (caught!)
-  stumbleTimer: 0, // seconds remaining in the 10s danger window
-  chaserDistance: 0.65, // normalized 0 (caught) -> 1 (far back)
+  stumbleTimer: 0, // seconds remaining in CHASE_DURATION
+  chaserDistance: 1, // normalized 0 (caught) -> 1 (far back / hidden)
   chaserMood: 'chase', // 'chase' | 'bruh' | 'attack' | 'flex' | 'caught'
   chaserSpeech: null, // { id, text, chaserId, chaserName, chaserImage, accentColor, isBruh }
   flashSeq: 0, // increments to trigger Influencer ring-light flash overlay
@@ -117,9 +119,10 @@ export const useGameStore = create((set, get) => ({
       crashReason: '',
       powerUps: { magnet: 0, shield: 0, double: 0 },
       memePopup: null,
+      chaserState: 'HIDDEN',
       stumbles: 0,
       stumbleTimer: 0,
-      chaserDistance: 0.65,
+      chaserDistance: 1,
       chaserMood: 'chase',
       chaserSpeech: null,
       caughtByChaserId: null,
@@ -137,19 +140,36 @@ export const useGameStore = create((set, get) => ({
       shopOpen: false,
       powerUps: { magnet: 0, shield: 0, double: 0 },
       memePopup: null,
+      chaserState: 'HIDDEN',
       chaserSpeech: null,
       stumbles: 0,
       stumbleTimer: 0,
+      chaserDistance: 1,
     }),
 
   setShopOpen: (open) => set({ shopOpen: open }),
 
-  syncRunStats: ({ score, distance, speed, powerUps, stumbles, stumbleTimer, chaserDistance, chaserMood }) =>
+  setChaserState: (chaserState) => set({ chaserState }),
+
+  clearChaserSpeech: () => set({ chaserSpeech: null }),
+
+  syncRunStats: ({
+    score,
+    distance,
+    speed,
+    powerUps,
+    chaserState,
+    stumbles,
+    stumbleTimer,
+    chaserDistance,
+    chaserMood,
+  }) =>
     set({
       score,
       distance,
       speed,
       powerUps,
+      ...(chaserState !== undefined ? { chaserState } : {}),
       ...(stumbles !== undefined ? { stumbles } : {}),
       ...(stumbleTimer !== undefined ? { stumbleTimer } : {}),
       ...(chaserDistance !== undefined ? { chaserDistance } : {}),
@@ -211,6 +231,7 @@ export const useGameStore = create((set, get) => ({
         crashReason,
         caughtTitle,
         caughtByChaserId,
+        chaserState: 'CAUGHT',
         stumbles: 2,
         stumbleTimer: 0,
         chaserDistance: 0,
