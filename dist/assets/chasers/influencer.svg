@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Original Cartoon Chaser: Clout Queen (influencer with glowing ring light halo & shades) -->
+  <defs>
+    <radialGradient id="infSkin" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FFE4C4"/>
+      <stop offset="100%" stop-color="#FDBA74"/>
+    </radialGradient>
+  </defs>
+  <!-- Glowing Ring Light Halo -->
+  <circle cx="128" cy="128" r="114" fill="none" stroke="#22D3EE" stroke-width="14" opacity="0.9"/>
+  <circle cx="128" cy="128" r="114" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-dasharray="18 14"/>
+  <!-- Head -->
+  <circle cx="128" cy="134" r="90" fill="url(#infSkin)" stroke="#111827" stroke-width="11"/>
+  <!-- Trendy bob hair -->
+  <path d="M36 130 C32 48, 224 48, 220 130 C212 96, 178 72, 128 72 C78 72, 44 96, 36 130 Z" fill="#9333EA" stroke="#111827" stroke-width="10" stroke-linejoin="round"/>
+  <!-- Heart-shaped clout glasses -->
+  <path d="M50 118 C50 100, 74 96, 86 112 C98 96, 122 100, 122 118 C122 138, 86 154, 86 154 C86 154, 50 138, 50 118 Z" fill="#EC4899" stroke="#111827" stroke-width="7"/>
+  <path d="M134 118 C134 100, 158 96, 170 112 C182 96, 206 100, 206 118 C206 138, 170 154, 170 154 C170 154, 134 138, 134 118 Z" fill="#EC4899" stroke="#111827" stroke-width="7"/>
+  <line x1="120" y1="122" x2="136" y2="122" stroke="#111827" stroke-width="7"/>
+  <!-- Glossy lens sparkle -->
+  <polygon points="68,112 78,112 70,132 62,126" fill="#FFFFFF" opacity="0.8"/>
+  <polygon points="152,112 162,112 154,132 146,126" fill="#FFFFFF" opacity="0.8"/>
+  <!-- Duckface pout -->
+  <ellipse cx="128" cy="184" rx="22" ry="14" fill="#F43F5E" stroke="#111827" stroke-width="7"/>
+  <path d="M108 184 L148 184" stroke="#111827" stroke-width="5"/>
+  <!-- Sparkle stars -->
+  <path d="M214 48 L220 30 L226 48 L244 54 L226 60 L220 78 L214 60 L196 54 Z" fill="#FDE047" stroke="#111827" stroke-width="5"/>
+</svg>

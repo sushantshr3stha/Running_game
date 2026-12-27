@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Original Cartoon Chaser: Speedy Courier (delivery cap, headset, hyped grin) -->
+  <defs>
+    <radialGradient id="delSkin" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="100%" stop-color="#FB923C"/>
+    </radialGradient>
+  </defs>
+  <!-- Head -->
+  <circle cx="128" cy="140" r="92" fill="url(#delSkin)" stroke="#111827" stroke-width="11"/>
+  <!-- Delivery Cap -->
+  <path d="M36 104 C44 36, 212 36, 220 104 Z" fill="#F97316" stroke="#111827" stroke-width="10" stroke-linejoin="round"/>
+  <rect x="28" y="96" width="176" height="24" rx="10" fill="#EA580C" stroke="#111827" stroke-width="9"/>
+  <rect x="104" y="54" width="48" height="28" rx="6" fill="#FEF08A" stroke="#111827" stroke-width="6"/>
+  <path d="M114 68 L142 68" stroke="#111827" stroke-width="6" stroke-linecap="round"/>
+  <!-- Determined brows & wide eyes -->
+  <path d="M66 130 L106 138" stroke="#111827" stroke-width="9" stroke-linecap="round"/>
+  <path d="M190 130 L150 138" stroke="#111827" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="88" cy="150" r="14" fill="#FFFFFF" stroke="#111827" stroke-width="6"/>
+  <circle cx="168" cy="150" r="14" fill="#FFFFFF" stroke="#111827" stroke-width="6"/>
+  <circle cx="90" cy="150" r="6" fill="#111827"/>
+  <circle cx="166" cy="150" r="6" fill="#111827"/>
+  <!-- Big excited shout mouth -->
+  <path d="M84 184 C104 216, 152 216, 172 184 Z" fill="#FFFFFF" stroke="#111827" stroke-width="8" stroke-linejoin="round"/>
+  <!-- Headset mic -->
+  <path d="M36 144 C30 176, 56 196, 86 194" stroke="#111827" stroke-width="8" stroke-linecap="round" fill="none"/>
+  <circle cx="88" cy="194" r="9" fill="#38BDF8" stroke="#111827" stroke-width="5"/>
+  <!-- Speed sweat drop -->
+  <path d="M214 114 Q230 138 214 150 Q198 138 214 114 Z" fill="#38BDF8" stroke="#111827" stroke-width="5"/>
+</svg>

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { RotateCcw, ShoppingBag, Home, Trophy, Coins, Sparkles } from 'lucide-react';
-import { MEME_TEXT } from '../config.js';
+import { getChaserById } from '../chasers.js';
 import { useGameStore } from '../store/useGameStore.js';
 
 export function GameOverScreen({ onRestart, onOpenShop, onHome }) {
@@ -11,6 +11,9 @@ export function GameOverScreen({ onRestart, onOpenShop, onHome }) {
   const runCoins = useGameStore((s) => s.runCoins);
   const newBest = useGameStore((s) => s.newBest);
   const crashReason = useGameStore((s) => s.crashReason);
+  const caughtTitle = useGameStore((s) => s.caughtTitle);
+  const caughtByChaserId = useGameStore((s) => s.caughtByChaserId);
+  const caughtBy = caughtByChaserId ? getChaserById(caughtByChaserId) : null;
 
   useEffect(() => {
     if (!modalRef.current) return;
@@ -34,10 +37,27 @@ export function GameOverScreen({ onRestart, onOpenShop, onHome }) {
           </div>
         )}
 
-        <h2 className="font-meme text-stroke-md mt-1 text-6xl leading-none text-rose-500">
-          {MEME_TEXT.gameOverTitle}
+        <h2 className="font-meme text-stroke-md mt-1 text-5xl leading-none text-rose-500 sm:text-6xl">
+          {caughtTitle}
         </h2>
         <p className="mt-1.5 text-sm font-bold text-slate-600">{crashReason}</p>
+
+        {caughtBy && (
+          <div className="comic-card mt-3 flex items-center justify-center gap-2.5 rounded-2xl bg-rose-50 px-3 py-2">
+            <img
+              src={caughtBy.image}
+              alt={caughtBy.name}
+              className="h-11 w-11 rounded-full border-2 border-slate-900 object-cover"
+              style={{ backgroundColor: caughtBy.bodyColor }}
+            />
+            <div className="text-left leading-tight">
+              <div className="text-[10px] font-black tracking-wider text-rose-600 uppercase">
+                Caught By
+              </div>
+              <div className="font-meme text-xl text-slate-900">{caughtBy.name}</div>
+            </div>
+          </div>
+        )}
 
         {/* Stats Grid */}
         <div className="mt-5 grid grid-cols-2 gap-3">

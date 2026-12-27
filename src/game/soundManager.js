@@ -18,7 +18,22 @@ class SoundManager {
     if (this.initialized) return;
     this.initialized = true;
 
-    const sfxKeys = ['jump', 'slide', 'lane', 'coin', 'powerup', 'crash', 'shieldBreak'];
+    const sfxKeys = [
+      'jump',
+      'slide',
+      'lane',
+      'coin',
+      'powerup',
+      'crash',
+      'shieldBreak',
+      'vineBoom',
+      'whooshThrow',
+      'cameraFlash',
+      'badCoin',
+      'bruhSfx',
+      'caughtHorn',
+      'voiceShout',
+    ];
     for (const key of sfxKeys) {
       const src = AUDIO_CONFIG[key];
       if (!src) continue;

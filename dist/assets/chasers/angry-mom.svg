@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Original Cartoon Chaser: Angry Mom (hair curlers, fiery glare, steam puff) -->
+  <defs>
+    <radialGradient id="momSkin" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </radialGradient>
+  </defs>
+  <!-- Hair curlers -->
+  <rect x="46" y="28" width="44" height="36" rx="14" fill="#EC4899" stroke="#111827" stroke-width="9"/>
+  <rect x="106" y="18" width="44" height="36" rx="14" fill="#38BDF8" stroke="#111827" stroke-width="9"/>
+  <rect x="166" y="28" width="44" height="36" rx="14" fill="#FACC15" stroke="#111827" stroke-width="9"/>
+  <!-- Hair bun base -->
+  <circle cx="128" cy="136" r="98" fill="url(#momSkin)" stroke="#111827" stroke-width="12"/>
+  <path d="M34 106 C38 42, 218 42, 222 106 C192 78, 64 78, 34 106 Z" fill="#7C2D12" stroke="#111827" stroke-width="10" stroke-linejoin="round"/>
+  <!-- Furious rosy flush -->
+  <ellipse cx="70" cy="156" rx="22" ry="12" fill="#EF4444" opacity="0.55"/>
+  <ellipse cx="186" cy="156" rx="22" ry="12" fill="#EF4444" opacity="0.55"/>
+  <!-- Angry brows -->
+  <path d="M56 106 L112 126" stroke="#111827" stroke-width="13" stroke-linecap="round"/>
+  <path d="M200 106 L144 126" stroke="#111827" stroke-width="13" stroke-linecap="round"/>
+  <!-- Wide intense eyes -->
+  <circle cx="88" cy="136" r="18" fill="#FFFFFF" stroke="#111827" stroke-width="7"/>
+  <circle cx="168" cy="136" r="18" fill="#FFFFFF" stroke="#111827" stroke-width="7"/>
+  <circle cx="92" cy="138" r="8" fill="#111827"/>
+  <circle cx="164" cy="138" r="8" fill="#111827"/>
+  <!-- Shouting mouth -->
+  <path d="M84 182 Q128 160 172 182 Q164 214 128 214 Q92 214 84 182 Z" fill="#991B1B" stroke="#111827" stroke-width="8" stroke-linejoin="round"/>
+  <rect x="98" y="176" width="60" height="14" rx="4" fill="#FFFFFF"/>
+  <!-- Angry vein mark -->
+  <path d="M196 66 L208 80 L222 66 M208 80 L208 94" stroke="#EF4444" stroke-width="8" stroke-linecap="round" fill="none"/>
+</svg>

@@ -1,12 +1,34 @@
 import * as THREE from 'three';
 import gsap from 'gsap';
 import { GAME_CONFIG, MEME_TEXT, SKINS } from '../config.js';
+import {
+  CHASER_CONFIG,
+  BRUH_REACTIONS,
+  CAUGHT_TITLES,
+  getChaserById,
+  pickRandomChaser,
+} from '../chasers.js';
+import { CONTROLS, PREVENT_DEFAULT_CODES, matchesKey } from '../controls.js';
 import { useGameStore } from '../store/useGameStore.js';
 import { createPlayerCharacter } from './playerBuilder.js';
+import { createChaserCharacter } from './chaserBuilder.js';
 import { createEnvironment } from './environmentBuilder.js';
 import { createEntityFactories } from './entityBuilders.js';
+import { createProjectileFactories } from './projectileBuilders.js';
 import { ObjectPool } from './objectPool.js';
 import { soundManager } from './soundManager.js';
+
+const MIN_LANE_INDEX = 0;
+const MAX_LANE_INDEX = GAME_CONFIG.laneCount - 1;
+const CENTER_LANE_INDEX = Math.floor(GAME_CONFIG.laneCount / 2);
+
+function clampLane(index) {
+  return Math.max(MIN_LANE_INDEX, Math.min(MAX_LANE_INDEX, index));
+}
+
+function getLaneX(laneIndex) {
+  return GAME_CONFIG.lanes[clampLane(laneIndex)] * GAME_CONFIG.laneWidth;
+}
 
 function pickRandom(list) {
   return list[Math.floor(Math.random() * list.length)];
@@ -28,8 +50,8 @@ export class RunnerEngine {
     this.running = false;
     this.paused = false;
     this.gameOver = false;
-    this.lane = 0; // -1 | 0 | 1
-    this.playerX = 0;
+    this.lane = CENTER_LANE_INDEX; // 0 = left | 1 = center | 2 = right
+    this.playerX = getLaneX(this.lane);
     this.playerY = 0;
     this.speed = GAME_CONFIG.baseSpeed;
     this.distance = 0;
@@ -52,16 +74,37 @@ export class RunnerEngine {
     this.invulnerableTimer = 0;
     this.lastSpeedMilestone = 0;
 
-    // Camera state
-    this.baseCamPos = new THREE.Vector3(0, 5.4, 9.6);
-    this.baseCamLook = new THREE.Vector3(0, 1.5, -10);
+    // Chaser state
+    this.activeChaser = getChaserById(useGameStore.getState().activeChaserId);
+    this.chaserZ = CHASER_CONFIG.baseZ;
+    this.targetChaserZ = CHASER_CONFIG.baseZ;
+    this.chaserX = 0;
+    this.chaserAnimTime = 0;
+    this.chaserMood = 'chase';
+    this.chaserMoodTimer = 0;
+    this.stumbles = 0;
+    this.stumbleTimer = 0;
+    this.stumbleSlowTimer = 0;
+    this.recoveryDelayTimer = 0;
+    this.speechTimer = 3.2;
+    this.attackTimer = CHASER_CONFIG.firstAttackDelay;
+    this.caughtInProgress = false;
+    this.caughtTimer = 0;
+    this.pendingCaughtReason = '';
+    this.pendingCaughtTitle = CAUGHT_TITLES[0];
+    this.caughtZoomProgress = { t: 0 };
+
+    // Camera state (pulled back slightly so the chaser is clearly visible behind the player)
+    this.baseCamPos = new THREE.Vector3(0, 5.6, 11.4);
+    this.baseCamLook = new THREE.Vector3(0, 1.7, -12);
     this.camTilt = 0;
     this.shakeOffset = { x: 0, y: 0 };
 
-    // Touch swipe tracking
-    this.touchStartX = 0;
-    this.touchStartY = 0;
-    this.touchActive = false;
+    // Touch & mouse swipe tracking
+    this.swipeStartX = 0;
+    this.swipeStartY = 0;
+    this.swipeActive = false;
+    this.swipePointerId = null;
 
     // Pop particle pool for juicy coin / shield / crash bursts
     this.particles = [];
@@ -134,6 +177,11 @@ export class RunnerEngine {
     this.player = createPlayerCharacter(skin, this.textureLoader);
     this.scene.add(this.player.root);
 
+    // Chaser character (runs behind the player at +Z)
+    this.chaser = createChaserCharacter(this.activeChaser, this.textureLoader);
+    this.chaser.root.position.set(0, 0, this.chaserZ);
+    this.scene.add(this.chaser.root);
+
     // Particle burst container (simple pooled spheres)
     const pGeo = new THREE.BoxGeometry(0.22, 0.22, 0.22);
     for (let i = 0; i < 36; i++) {
@@ -169,6 +217,35 @@ export class RunnerEngine {
     this.fullPool.mountAll(this.entitiesGroup);
     this.coinPool.mountAll(this.entitiesGroup);
     this.powerUpPool.mountAll(this.entitiesGroup);
+
+    // Pooled chaser projectiles
+    const projectileFactories = createProjectileFactories();
+    this.slipperPool = new ObjectPool(projectileFactories.createSlipper, GAME_CONFIG.pools.slipper);
+    this.parcelPool = new ObjectPool(projectileFactories.createParcel, GAME_CONFIG.pools.parcel);
+    this.chalkPool = new ObjectPool(projectileFactories.createChalk, GAME_CONFIG.pools.chalk);
+    this.rentCoinPool = new ObjectPool(projectileFactories.createRentCoin, GAME_CONFIG.pools.rentCoin);
+
+    this.slipperPool.mountAll(this.entitiesGroup);
+    this.parcelPool.mountAll(this.entitiesGroup);
+    this.chalkPool.mountAll(this.entitiesGroup);
+    this.rentCoinPool.mountAll(this.entitiesGroup);
+  }
+
+  _releaseAllProjectiles() {
+    this.slipperPool.releaseAll();
+    this.parcelPool.releaseAll();
+    this.chalkPool.releaseAll();
+    this.rentCoinPool.releaseAll();
+  }
+
+  _selectChaserForRun() {
+    const selected = useGameStore.getState().selectedChaser;
+    this.activeChaser =
+      selected === 'random'
+        ? pickRandomChaser(this.activeChaser?.id)
+        : getChaserById(selected);
+    this.chaser.applyChaser(this.activeChaser);
+    useGameStore.getState().setActiveChaser(this.activeChaser.id);
   }
 
   _applyCurrentSkin() {
@@ -195,6 +272,15 @@ export class RunnerEngine {
 
     this._onKeyDown = (e) => {
       const code = e.code;
+
+      // Always prevent scrolling / default button activation for nav keys
+      if (PREVENT_DEFAULT_CODES.has(code)) {
+        e.preventDefault();
+      }
+
+      // Ignore auto-repeat while a key is held down
+      if (e.repeat) return;
+
       const state = useGameStore.getState();
 
       if (code === 'Escape' && state.shopOpen) {
@@ -202,7 +288,25 @@ export class RunnerEngine {
         return;
       }
 
-      if (code === 'Escape' || code === 'KeyP') {
+      const isModifierKey =
+        code === 'ShiftLeft' ||
+        code === 'ShiftRight' ||
+        code === 'ControlLeft' ||
+        code === 'ControlRight';
+      const hasSystemModifier = e.metaKey || e.altKey || (!isModifierKey && e.ctrlKey);
+
+      if (!hasSystemModifier && matchesKey(code, CONTROLS.mute)) {
+        soundManager.unlock();
+        state.toggleMute();
+        return;
+      }
+
+      if (!hasSystemModifier && matchesKey(code, CONTROLS.fullscreen)) {
+        this.toggleFullscreen();
+        return;
+      }
+
+      if (!hasSystemModifier && matchesKey(code, CONTROLS.pause)) {
         if (state.phase === 'playing') {
           this.pause();
           state.pauseGame();
@@ -213,13 +317,25 @@ export class RunnerEngine {
         return;
       }
 
+      if (
+        !hasSystemModifier &&
+        matchesKey(code, CONTROLS.restart) &&
+        !state.shopOpen &&
+        state.phase !== 'menu'
+      ) {
+        soundManager.unlock();
+        state.startGame();
+        this.start();
+        return;
+      }
+
       if (state.phase !== 'playing') {
         if (
-          (code === 'Space' || code === 'Enter') &&
+          !hasSystemModifier &&
           !state.shopOpen &&
-          (state.phase === 'gameover' || state.phase === 'menu')
+          ((state.phase === 'menu' && matchesKey(code, CONTROLS.start)) ||
+            (state.phase === 'gameover' && matchesKey(code, CONTROLS.restartOnGameOver)))
         ) {
-          e.preventDefault();
           soundManager.unlock();
           state.startGame();
           this.start();
@@ -227,42 +343,35 @@ export class RunnerEngine {
         return;
       }
 
-      if (
-        code === 'ArrowLeft' ||
-        code === 'ArrowRight' ||
-        code === 'ArrowUp' ||
-        code === 'ArrowDown' ||
-        code === 'Space'
-      ) {
-        e.preventDefault();
-      }
+      // Movement actions (ignore Alt/Meta chords; allow Shift/Ctrl themselves for slide)
+      if (e.metaKey || e.altKey) return;
 
-      if (code === 'ArrowLeft' || code === 'KeyA') this.switchLane(-1);
-      else if (code === 'ArrowRight' || code === 'KeyD') this.switchLane(1);
-      else if (code === 'ArrowUp' || code === 'KeyW' || code === 'Space') this.jump();
-      else if (code === 'ArrowDown' || code === 'KeyS') this.slide();
+      if (matchesKey(code, CONTROLS.left)) this.switchLane(-1);
+      else if (matchesKey(code, CONTROLS.right)) this.switchLane(1);
+      else if (matchesKey(code, CONTROLS.jump)) this.jump();
+      else if (matchesKey(code, CONTROLS.slide)) this.slide();
     };
 
-    this._onTouchStart = (e) => {
-      if (e.touches.length !== 1) return;
-      const t = e.touches[0];
-      this.touchStartX = t.clientX;
-      this.touchStartY = t.clientY;
-      this.touchActive = true;
+    this._onPointerDown = (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      this.swipeStartX = e.clientX;
+      this.swipeStartY = e.clientY;
+      this.swipeActive = true;
+      this.swipePointerId = e.pointerId;
     };
 
-    this._onTouchMove = (e) => {
-      if (!this.touchActive || e.touches.length !== 1) return;
+    this._onPointerMove = (e) => {
+      if (!this.swipeActive || e.pointerId !== this.swipePointerId) return;
       const state = useGameStore.getState();
       if (state.phase !== 'playing') return;
 
-      const t = e.touches[0];
-      const dx = t.clientX - this.touchStartX;
-      const dy = t.clientY - this.touchStartY;
+      const dx = e.clientX - this.swipeStartX;
+      const dy = e.clientY - this.swipeStartY;
       const threshold = 28;
 
       if (Math.abs(dx) > threshold || Math.abs(dy) > threshold) {
-        this.touchActive = false;
+        this.swipeActive = false;
+        this.swipePointerId = null;
         if (Math.abs(dx) > Math.abs(dy)) {
           this.switchLane(dx > 0 ? 1 : -1);
         } else {
@@ -272,8 +381,11 @@ export class RunnerEngine {
       }
     };
 
-    this._onTouchEnd = () => {
-      this.touchActive = false;
+    this._onPointerUp = (e) => {
+      if (e.pointerId === this.swipePointerId) {
+        this.swipeActive = false;
+        this.swipePointerId = null;
+      }
     };
 
     this._onVisibilityChange = () => {
@@ -285,10 +397,11 @@ export class RunnerEngine {
 
     window.addEventListener('resize', this._onResize);
     window.addEventListener('keydown', this._onKeyDown, { passive: false });
+    window.addEventListener('pointerup', this._onPointerUp);
+    window.addEventListener('pointercancel', this._onPointerUp);
     document.addEventListener('visibilitychange', this._onVisibilityChange);
-    this.container.addEventListener('touchstart', this._onTouchStart, { passive: true });
-    this.container.addEventListener('touchmove', this._onTouchMove, { passive: true });
-    this.container.addEventListener('touchend', this._onTouchEnd, { passive: true });
+    this.container.addEventListener('pointerdown', this._onPointerDown);
+    this.container.addEventListener('pointermove', this._onPointerMove);
   }
 
   start() {
@@ -297,17 +410,32 @@ export class RunnerEngine {
     this.fullPool.releaseAll();
     this.coinPool.releaseAll();
     this.powerUpPool.releaseAll();
+    this._releaseAllProjectiles();
 
     gsap.killTweensOf(this);
     gsap.killTweensOf(this.shakeOffset);
+    gsap.killTweensOf(this.caughtZoomProgress);
     gsap.killTweensOf(this.player.rig.scale);
     gsap.killTweensOf(this.player.rig.rotation);
+    gsap.killTweensOf(this.player.rig.position);
+    gsap.killTweensOf(this.chaser.root.position);
+    gsap.killTweensOf(this.chaser.ringLight.scale);
+    gsap.killTweensOf(this.chaser.rig.scale);
+    gsap.killTweensOf(this.chaser.rig.rotation);
+    gsap.killTweensOf(this.chaser.headGroup.rotation);
+    gsap.killTweensOf(this.chaser.leftArmPivot.rotation);
+    gsap.killTweensOf(this.chaser.rightArmPivot.rotation);
+
+    this._selectChaserForRun();
 
     this.running = true;
     this.paused = false;
     this.gameOver = false;
-    this.lane = 0;
-    this.playerX = 0;
+    this.caughtInProgress = false;
+    this.caughtTimer = 0;
+    this.caughtZoomProgress.t = 0;
+    this.lane = CENTER_LANE_INDEX;
+    this.playerX = getLaneX(this.lane);
     this.playerY = 0;
     this.camTilt = 0;
     this.shakeOffset.x = 0;
@@ -326,10 +454,33 @@ export class RunnerEngine {
     this.invulnerableTimer = 0;
     this.powerUpTimers = { magnet: 0, shield: 0, double: 0 };
 
+    // Reset chaser position & timers
+    this.chaserZ = CHASER_CONFIG.baseZ;
+    this.targetChaserZ = CHASER_CONFIG.baseZ;
+    this.chaserX = this.playerX;
+    this.chaserMood = 'chase';
+    this.chaserMoodTimer = 0;
+    this.stumbles = 0;
+    this.stumbleTimer = 0;
+    this.stumbleSlowTimer = 0;
+    this.recoveryDelayTimer = 0;
+    this.speechTimer = 2.6;
+    this.attackTimer = CHASER_CONFIG.firstAttackDelay;
+
     this.player.root.position.set(0, 0, 0);
     this.player.rig.position.set(0, 0, 0);
     this.player.rig.scale.set(1, 1, 1);
     this.player.rig.rotation.set(0, 0, 0);
+    this.player.rig.visible = true;
+
+    this.chaser.root.position.set(0, 0, this.chaserZ);
+    this.chaser.ringLight.scale.set(1, 1, 1);
+    this.chaser.rig.position.set(0, 0, 0);
+    this.chaser.rig.scale.set(1, 1, 1);
+    this.chaser.rig.rotation.set(0, 0, 0);
+    this.chaser.headGroup.rotation.set(0, 0, 0);
+    this.chaser.leftArmPivot.rotation.set(0, 0, 0);
+    this.chaser.rightArmPivot.rotation.set(0, 0, 0);
 
     // Pre-populate track ahead so action begins immediately
     this.nextSpawnZ = -34;
@@ -337,6 +488,11 @@ export class RunnerEngine {
       this._spawnWave(this.nextSpawnZ);
       this.nextSpawnZ -= this._computeNextGap();
     }
+
+    // Opening hype line from the chaser!
+    const introLine = pickRandom(this.activeChaser.speechLines);
+    useGameStore.getState().triggerChaserSpeech(introLine, this.activeChaser, false);
+    if (Math.random() < 0.65) soundManager.play('voiceShout');
 
     soundManager.playBgm();
   }
@@ -356,45 +512,76 @@ export class RunnerEngine {
     this.running = false;
     this.paused = false;
     this.gameOver = false;
+    this.caughtInProgress = false;
+    this.caughtTimer = 0;
+    this.caughtZoomProgress.t = 0;
+    gsap.killTweensOf(this.caughtZoomProgress);
+    gsap.killTweensOf(this.player.rig.rotation);
+    gsap.killTweensOf(this.player.rig.position);
+    gsap.killTweensOf(this.player.rig.scale);
+    gsap.killTweensOf(this.chaser.rig.rotation);
+    gsap.killTweensOf(this.chaser.root.position);
+    gsap.killTweensOf(this.chaser.ringLight.scale);
+    gsap.killTweensOf(this.chaser.rig.scale);
     this.lowPool.releaseAll();
     this.highPool.releaseAll();
     this.fullPool.releaseAll();
     this.coinPool.releaseAll();
     this.powerUpPool.releaseAll();
+    this._releaseAllProjectiles();
     this.powerUpTimers = { magnet: 0, shield: 0, double: 0 };
-    this.lane = 0;
-    this.playerX = 0;
+    this.lane = CENTER_LANE_INDEX;
+    this.playerX = getLaneX(this.lane);
     this.playerY = 0;
+    this.camTilt = 0;
+    this.chaserZ = CHASER_CONFIG.baseZ;
+    this.targetChaserZ = CHASER_CONFIG.baseZ;
+    this.chaserX = 0;
+    this.stumbles = 0;
+    this.stumbleTimer = 0;
     this.player.root.position.set(0, 0, 0);
     this.player.rig.position.set(0, 0, 0);
     this.player.rig.rotation.set(0, 0, 0);
     this.player.rig.scale.set(1, 1, 1);
+    this.player.rig.visible = true;
+    this.chaser.root.position.set(0, 0, this.chaserZ);
+    this.chaser.ringLight.scale.set(1, 1, 1);
+    this.chaser.rig.position.set(0, 0, 0);
+    this.chaser.rig.rotation.set(0, 0, 0);
+    this.chaser.rig.scale.set(1, 1, 1);
     soundManager.pauseBgm();
   }
 
+  toggleFullscreen() {
+    try {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    } catch {
+      // Ignore fullscreen API errors
+    }
+  }
+
   switchLane(delta) {
-    if (!this.running || this.paused || this.gameOver) return;
-    const targetLane = Math.max(-1, Math.min(1, this.lane + delta));
+    if (
+      !this.running ||
+      this.paused ||
+      this.gameOver ||
+      useGameStore.getState().phase !== 'playing'
+    ) {
+      return;
+    }
+    const targetLane = clampLane(this.lane + delta);
     if (targetLane === this.lane) return;
     this.lane = targetLane;
-    const targetX = this.lane * GAME_CONFIG.laneWidth;
 
     soundManager.play('lane');
 
-    gsap.to(this, {
-      playerX: targetX,
-      duration: GAME_CONFIG.laneSwitchDuration,
-      ease: 'power2.out',
-      overwrite: true,
-    });
-
-    // Slight punchy bank tilt on character & camera
+    // Slight punchy bank tilt on character & camera (camera tilt damped per frame)
     const tiltDir = -delta;
-    gsap.fromTo(
-      this,
-      { camTilt: tiltDir * 0.048 },
-      { camTilt: 0, duration: 0.28, ease: 'power2.out', overwrite: true }
-    );
+    this.camTilt = tiltDir * 0.048;
     gsap.fromTo(
       this.player.rig.rotation,
       { z: tiltDir * 0.26 },
@@ -403,7 +590,14 @@ export class RunnerEngine {
   }
 
   jump() {
-    if (!this.running || this.paused || this.gameOver) return;
+    if (
+      !this.running ||
+      this.paused ||
+      this.gameOver ||
+      useGameStore.getState().phase !== 'playing'
+    ) {
+      return;
+    }
     if (this.isJumping) {
       this.bufferedJump = true;
       return;
@@ -434,7 +628,14 @@ export class RunnerEngine {
   }
 
   slide() {
-    if (!this.running || this.paused || this.gameOver) return;
+    if (
+      !this.running ||
+      this.paused ||
+      this.gameOver ||
+      useGameStore.getState().phase !== 'playing'
+    ) {
+      return;
+    }
 
     // Fast-drop if player hits Down while mid-air (super crisp Subway Surfers feel!)
     if (this.isJumping) {
@@ -473,23 +674,20 @@ export class RunnerEngine {
 
   _spawnObstacleInLane(pool, laneIndex, zPos) {
     const item = pool.acquire(this.entitiesGroup);
-    item.lane = laneIndex;
-    item.mesh.position.set(laneIndex * GAME_CONFIG.laneWidth, 0, zPos);
+    item.lane = clampLane(laneIndex);
+    item.mesh.position.set(getLaneX(item.lane), 0, zPos);
     return item;
   }
 
   _spawnCoinLine(laneIndex, startZ, count, spacing = 2.4, arcHeight = 0) {
+    const x = getLaneX(laneIndex);
     for (let i = 0; i < count; i++) {
       const coin = this.coinPool.acquire(this.entitiesGroup);
       const t = count > 1 ? i / (count - 1) : 0.5;
       const y = 1.05 + Math.sin(t * Math.PI) * arcHeight;
       coin.baseY = y;
       coin.phase = i * 0.45;
-      coin.mesh.position.set(
-        laneIndex * GAME_CONFIG.laneWidth,
-        y,
-        startZ - i * spacing
-      );
+      coin.mesh.position.set(x, y, startZ - i * spacing);
     }
   }
 
@@ -500,12 +698,12 @@ export class RunnerEngine {
     p.kind = kind;
     p.setKind(kind);
     p.baseY = 1.45;
-    p.mesh.position.set(laneIndex * GAME_CONFIG.laneWidth, 1.45, zPos);
+    p.mesh.position.set(getLaneX(laneIndex), 1.45, zPos);
   }
 
   _spawnWave(zPos) {
     this.spawnCounter++;
-    const lanes = [-1, 0, 1];
+    const lanes = [0, 1, 2];
     // Shuffle lanes for variety
     for (let i = lanes.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -589,40 +787,418 @@ export class RunnerEngine {
     tl.to(this.shakeOffset, { x: 0, y: 0, duration: stepDur, ease: 'power2.out' });
   }
 
-  _handleCrash(obstacleType) {
+  _triggerChaserBruh(pushback = CHASER_CONFIG.powerUpPushback) {
+    const store = useGameStore.getState();
+    this.targetChaserZ = Math.min(CHASER_CONFIG.farZ, this.targetChaserZ + pushback);
+    this.chaserMood = 'bruh';
+    this.chaserMoodTimer = 1.6;
+    soundManager.play('bruhSfx');
+
+    // Comedic slow disappointed headshake + slight stumble back
+    gsap.killTweensOf(this.chaser.headGroup.rotation);
+    gsap.fromTo(
+      this.chaser.headGroup.rotation,
+      { y: -0.42 },
+      { y: 0.42, duration: 0.16, yoyo: true, repeat: 3, ease: 'sine.inOut', onComplete: () => {
+        this.chaser.headGroup.rotation.y = 0;
+      } }
+    );
+    gsap.fromTo(
+      this.chaser.rig.scale,
+      { x: 1.08, y: 0.9, z: 1.08 },
+      { x: 1, y: 1, z: 1, duration: 0.35, ease: 'back.out(2)' }
+    );
+
+    store.triggerChaserSpeech(pickRandom(BRUH_REACTIONS), this.activeChaser, true);
+  }
+
+  _triggerChaserAttack() {
+    if (!this.running || this.paused || this.gameOver) return;
+    const chaser = this.activeChaser;
+    const store = useGameStore.getState();
+    this.chaserMood = 'attack';
+    this.chaserMoodTimer = 0.9;
+
+    // Dramatic throw arm windup
+    gsap.fromTo(
+      this.chaser.rightArmPivot.rotation,
+      { x: -1.65 },
+      { x: 0.8, duration: 0.28, ease: 'power2.out' }
+    );
+
+    switch (chaser.specialAttack) {
+      case 'slipper': {
+        const item = this.slipperPool.acquire(this.entitiesGroup);
+        item.lane = this.lane;
+        item.stage = 'lob';
+        item.t = 0;
+        item.startX = this.chaserX;
+        item.startZ = this.chaserZ;
+        item.targetX = getLaneX(item.lane);
+        item.targetZ = -40;
+        item.mesh.position.set(item.startX, 1.8, item.startZ);
+        soundManager.play('whooshThrow');
+        if (Math.random() < 0.7) {
+          store.triggerChaserSpeech(pickRandom(chaser.speechLines.slice(0, 4)), chaser, false);
+        }
+        break;
+      }
+      case 'flash': {
+        soundManager.play('cameraFlash');
+        store.triggerFlash();
+        store.triggerChaserSpeech(
+          Math.random() < 0.65 ? "Don't forget to like and subscribe!" : pickRandom(chaser.speechLines),
+          chaser,
+          false
+        );
+        // Pulse the chaser's ring light prop brightly
+        gsap.fromTo(
+          this.chaser.ringLight.scale,
+          { x: 1.55, y: 1.55, z: 1.55 },
+          { x: 1, y: 1, z: 1, duration: 0.45, ease: 'power2.out' }
+        );
+        break;
+      }
+      case 'parcel': {
+        const item = this.parcelPool.acquire(this.entitiesGroup);
+        item.lane = Math.random() < 0.7 ? this.lane : Math.floor(Math.random() * 3);
+        item.stage = 'lob';
+        item.t = 0;
+        item.startX = this.chaserX;
+        item.startZ = this.chaserZ;
+        item.targetX = getLaneX(item.lane);
+        item.targetZ = -42;
+        item.mesh.position.set(item.startX, 1.6, item.startZ);
+        soundManager.play('whooshThrow');
+        store.triggerChaserSpeech('Your order is here, sir!', chaser, false);
+        break;
+      }
+      case 'chalk': {
+        const item = this.chalkPool.acquire(this.entitiesGroup);
+        item.lane = this.lane;
+        item.stage = 'lob';
+        item.t = 0;
+        item.startX = this.chaserX;
+        item.startZ = this.chaserZ;
+        item.targetX = getLaneX(item.lane);
+        item.targetZ = -38;
+        item.mesh.position.set(item.startX, 2.0, item.startZ);
+        soundManager.play('whooshThrow');
+        // Wave homework paper in left hand!
+        gsap.fromTo(
+          this.chaser.leftArmPivot.rotation,
+          { z: -0.65, x: -1.3 },
+          { z: 0.45, x: -0.6, duration: 0.16, yoyo: true, repeat: 3, onComplete: () => {
+            this.chaser.leftArmPivot.rotation.z = 0;
+          } }
+        );
+        store.triggerChaserSpeech('Where is your homework?', chaser, false);
+        break;
+      }
+      case 'rentCoin': {
+        const count = Math.random() < 0.55 ? 2 : 3;
+        const lanes = [0, 1, 2].sort(() => Math.random() - 0.5);
+        for (let i = 0; i < count; i++) {
+          const item = this.rentCoinPool.acquire(this.entitiesGroup);
+          item.lane = lanes[i % 3];
+          item.stage = 'lob';
+          item.t = 0;
+          item.startX = this.chaserX;
+          item.startZ = this.chaserZ;
+          item.targetX = getLaneX(item.lane);
+          item.targetZ = -38 - i * 4.5;
+          item.mesh.position.set(item.startX, 1.8, item.startZ);
+        }
+        soundManager.play('whooshThrow');
+        store.triggerChaserSpeech('Rent is due!', chaser, false);
+        break;
+      }
+      case 'flex': {
+        this.chaserMood = 'flex';
+        this.chaserMoodTimer = 1.0;
+        soundManager.play('voiceShout');
+        store.triggerChaserSpeech('Bro, do you even lift?', chaser, false);
+        // Temporary intimidation lunge closer + double-bicep flex pose!
+        this.targetChaserZ = Math.max(CHASER_CONFIG.stumbleZ + 0.25, this.targetChaserZ - 0.6);
+        gsap.fromTo(
+          this.chaser.rig.scale,
+          { x: 1.28, y: 1.08, z: 1.22 },
+          { x: 1, y: 1, z: 1, duration: 0.65, ease: 'elastic.out(1, 0.5)' }
+        );
+        gsap.fromTo(
+          this.chaser.leftArmPivot.rotation,
+          { z: -1.35, x: -0.5 },
+          { z: 0, x: 0, duration: 0.65, ease: 'power2.out' }
+        );
+        gsap.fromTo(
+          this.chaser.rightArmPivot.rotation,
+          { z: 1.35, x: -0.5 },
+          { z: 0, x: 0, duration: 0.65, ease: 'power2.out' }
+        );
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  _updateProjectilePool(pool, dt, dz) {
+    const pHalfW = GAME_CONFIG.playerHitbox.halfWidth;
+    const pHalfD = GAME_CONFIG.playerHitbox.halfDepth;
+    const pMinY = this.playerY;
+    const pMaxY =
+      this.playerY +
+      (this.isSliding
+        ? GAME_CONFIG.playerHitbox.slideHeight
+        : GAME_CONFIG.playerHitbox.standHeight);
+
+    pool.forEachActive((item) => {
+      if (item.stage === 'lob') {
+        item.t += dt / item.lobDuration;
+        if (item.t >= 1) {
+          item.stage = 'incoming';
+          item.mesh.position.set(item.targetX, 0, item.targetZ);
+          item.body.position.y = item.kind === 'chalk' ? 1.38 : item.kind === 'rentCoin' ? 1.05 : item.kind === 'parcel' ? 0.65 : 0.9;
+        } else {
+          const p = item.t;
+          const x = item.startX + (item.targetX - item.startX) * p;
+          const z = item.startZ + (item.targetZ - item.startZ) * p;
+          const arcY = Math.sin(p * Math.PI) * 7.2;
+          item.mesh.position.set(x, 0, z);
+          item.body.position.y = 1.2 + arcY;
+        }
+        item.body.rotation.y += dt * 11;
+        item.body.rotation.x += dt * 9;
+        item.shadow.scale.setScalar(0.75 + Math.sin(item.t * Math.PI) * 0.25);
+        return;
+      }
+
+      // Incoming stage: rushes toward player along its lane
+      const speedMult = item.kind === 'slipper' || item.kind === 'chalk' ? 1.16 : 1.0;
+      item.mesh.position.z += dz * speedMult;
+      const z = item.mesh.position.z;
+
+      if (item.kind === 'slipper') {
+        item.body.rotation.y += dt * 14;
+        item.body.rotation.x = Math.sin(z * 0.6) * 0.25;
+      } else if (item.kind === 'parcel') {
+        item.body.rotation.x += dt * 5;
+        item.body.rotation.z += dt * 3;
+      } else if (item.kind === 'chalk') {
+        item.body.rotation.z += dt * 12;
+      } else if (item.kind === 'rentCoin') {
+        item.body.rotation.y += dt * 5.2;
+        item.body.position.y = 1.05 + Math.sin(z * 0.45) * 0.16;
+      }
+
+      if (z > GAME_CONFIG.despawnZ) {
+        pool.release(item);
+        return;
+      }
+
+      if (!this.running) return;
+
+      const xDiff = Math.abs(item.mesh.position.x - this.playerX);
+      const zDiff = Math.abs(z);
+
+      if (
+        xDiff < item.halfWidth + pHalfW - 0.12 &&
+        zDiff < item.halfDepth + pHalfD - 0.1 &&
+        pMaxY > item.hitMinY &&
+        pMinY < item.hitMaxY
+      ) {
+        pool.release(item);
+        if (item.kind === 'rentCoin') {
+          // Cursed rent coin: reduces score instead of killing!
+          this.scoreFloat = Math.max(0, this.scoreFloat - CHASER_CONFIG.rentCoinPenalty);
+          soundManager.play('badCoin');
+          this._spawnBurst(this.playerX, this.playerY + 1.1, 0, 0xdc2626, 10);
+          useGameStore
+            .getState()
+            .triggerMemePopup(`-${CHASER_CONFIG.rentCoinPenalty} RENT!`, 'red');
+          return;
+        }
+        if (this.invulnerableTimer > 0) return;
+        this._handleCrash(item.kind, item.crashReason);
+      }
+    });
+  }
+
+  _handleCrash(obstacleType, customReason = null) {
     const store = useGameStore.getState();
 
-    // Shield saves the player with a huge "CLUTCH!" pop-up!
+    // Shield saves the player AND makes the chaser do a "Bruh moment"!
     if (this.powerUpTimers.shield > 0) {
       this.powerUpTimers.shield = 0;
-      this.invulnerableTimer = 1.05;
+      this.invulnerableTimer = 1.1;
       this._triggerShake(0.35, 0.25);
       this._spawnBurst(this.playerX, this.playerY + 1.2, 0, 0x38bdf8, 16);
       soundManager.play('shieldBreak');
       store.triggerMemePopup(pickRandom(MEME_TEXT.shieldSave), 'sky');
       store.setPowerUps({ ...this.powerUpTimers });
+      this._triggerChaserBruh(CHASER_CONFIG.shieldSavePushback);
       return;
     }
-
-    this.running = false;
-    this.gameOver = true;
-    soundManager.pauseBgm();
-    soundManager.play('crash');
-    this._triggerShake(0.75, 0.48);
-    this._spawnBurst(this.playerX, this.playerY + 1.1, 0, 0xf43f5e, 18);
-
-    // Funny knockback tumble
-    gsap.to(this.player.rig.rotation, { x: -1.15, z: 0.4, duration: 0.28, ease: 'power2.out' });
-    gsap.to(this.player.rig.position, { y: 0.4, duration: 0.16, yoyo: true, repeat: 1 });
 
     const reasons = {
       low: 'Tripped on a barrier 💀',
       high: 'Forgot to slide lmao',
       full: 'Head-on truck BONK',
     };
-    const finalScore = Math.floor(this.scoreFloat);
-    store.triggerMemePopup(pickRandom(MEME_TEXT.crash), 'red');
-    store.endGame(finalScore, reasons[obstacleType] || 'You got bonked');
+    const reason = customReason || reasons[obstacleType] || 'You got bonked';
+
+    // 1st CRASH -> STUMBLE! Chaser catches right up behind you for 10 seconds.
+    if (this.stumbles === 0) {
+      this.stumbles = 1;
+      this.stumbleTimer = CHASER_CONFIG.stumbleWindowSec;
+      this.stumbleSlowTimer = CHASER_CONFIG.stumbleSlowDuration;
+      this.recoveryDelayTimer = CHASER_CONFIG.recoveryDelaySec;
+      this.invulnerableTimer = 1.25;
+      this.targetChaserZ = CHASER_CONFIG.stumbleZ;
+      this.chaserMood = 'chase';
+
+      soundManager.play('vineBoom');
+      soundManager.play('crash');
+      this._triggerShake(0.55, 0.36);
+      this._spawnBurst(this.playerX, this.playerY + 0.9, 0, 0xfacc15, 14);
+
+      // Goofy stumble wobble on player
+      gsap.fromTo(
+        this.player.rig.rotation,
+        { x: 0.42, z: 0.38 },
+        { x: 0, z: 0, duration: 0.48, ease: 'elastic.out(1, 0.45)', overwrite: 'auto' }
+      );
+      gsap.fromTo(
+        this.chaser.rig.scale,
+        { x: 1.16, y: 1.16, z: 1.16 },
+        { x: 1, y: 1, z: 1, duration: 0.32, ease: 'back.out(2)' }
+      );
+
+      store.triggerMemePopup('BRUH', 'red');
+      store.triggerChaserSpeech(pickRandom(this.activeChaser.speechLines), this.activeChaser, false);
+      return;
+    }
+
+    // 2nd CRASH within the stumble window -> CAUGHT! Freeze-frame + zoom on face!
+    this.running = false;
+    this.caughtInProgress = true;
+    this.caughtTimer = CHASER_CONFIG.caughtFreezeSec;
+    this.pendingCaughtReason = reason;
+    this.pendingCaughtTitle = pickRandom(CAUGHT_TITLES);
+    this.chaserMood = 'caught';
+    this.targetChaserZ = CHASER_CONFIG.caughtZ;
+
+    soundManager.pauseBgm();
+    soundManager.play('vineBoom');
+    soundManager.play('caughtHorn');
+    this._triggerShake(0.75, 0.42);
+    this._spawnBurst(this.playerX, this.playerY + 1.1, 0, 0xf43f5e, 20);
+
+    // Funny caught lunge & dramatic player flop
+    gsap.killTweensOf(this.player.rig.rotation);
+    gsap.to(this.player.rig.rotation, { x: -0.75, z: 0.35, duration: 0.25, ease: 'power2.out' });
+    gsap.to(this.player.rig.position, { y: 0.35, duration: 0.14, yoyo: true, repeat: 1 });
+    gsap.to(this.chaser.root.position, { z: CHASER_CONFIG.caughtZ, x: this.playerX, duration: 0.22, ease: 'power3.out' });
+    gsap.fromTo(
+      this.chaser.rig.scale,
+      { x: 1.25, y: 1.25, z: 1.25 },
+      { x: 1.08, y: 1.08, z: 1.08, duration: 0.35, ease: 'back.out(2)' }
+    );
+    gsap.to(this.caughtZoomProgress, { t: 1, duration: 0.65, ease: 'power3.out' });
+
+    store.triggerMemePopup(this.pendingCaughtTitle.toUpperCase(), 'red');
+    store.triggerChaserSpeech(pickRandom(this.activeChaser.speechLines), this.activeChaser, false);
+  }
+
+  _updateChaser(dt) {
+    // Update timers while playing
+    if (this.running) {
+      if (this.chaserMoodTimer > 0) {
+        this.chaserMoodTimer -= dt;
+        if (this.chaserMoodTimer <= 0) this.chaserMood = 'chase';
+      }
+
+      if (this.stumbleSlowTimer > 0) {
+        this.stumbleSlowTimer = Math.max(0, this.stumbleSlowTimer - dt);
+      }
+
+      // Stumble danger window countdown + slow recovery fallback
+      if (this.stumbles >= 1) {
+        this.stumbleTimer = Math.max(0, this.stumbleTimer - dt);
+        if (this.recoveryDelayTimer > 0) {
+          this.recoveryDelayTimer -= dt;
+        } else {
+          this.targetChaserZ = Math.min(
+            CHASER_CONFIG.baseZ,
+            this.targetChaserZ + CHASER_CONFIG.recoveryRate * dt
+          );
+        }
+        if (this.stumbleTimer <= 0) {
+          this.stumbles = 0;
+          this.targetChaserZ = Math.max(this.targetChaserZ, CHASER_CONFIG.baseZ);
+        }
+      } else {
+        // Slowly settle toward baseZ (or stay pushed back after power-up)
+        const settleRate = this.targetChaserZ > CHASER_CONFIG.baseZ ? 0.16 : 0.28;
+        if (this.targetChaserZ > CHASER_CONFIG.baseZ) {
+          this.targetChaserZ = Math.max(CHASER_CONFIG.baseZ, this.targetChaserZ - settleRate * dt);
+        } else if (this.targetChaserZ < CHASER_CONFIG.baseZ) {
+          this.targetChaserZ = Math.min(CHASER_CONFIG.baseZ, this.targetChaserZ + settleRate * dt);
+        }
+      }
+
+      // Speech bubble cadence
+      this.speechTimer -= dt;
+      if (this.speechTimer <= 0) {
+        this.speechTimer =
+          CHASER_CONFIG.speechMinInterval +
+          Math.random() * (CHASER_CONFIG.speechMaxInterval - CHASER_CONFIG.speechMinInterval);
+        const line = pickRandom(this.activeChaser.speechLines);
+        useGameStore.getState().triggerChaserSpeech(line, this.activeChaser, false);
+        if (Math.random() < 0.45) soundManager.play('voiceShout');
+      }
+
+      // Signature chaser special attack cadence
+      this.attackTimer -= dt;
+      if (this.attackTimer <= 0) {
+        this.attackTimer = this.activeChaser.attackInterval * (0.9 + Math.random() * 0.25);
+        this._triggerChaserAttack();
+      }
+    }
+
+    // Smoothly track player X & target Z (Gym Bro tracks snappier!)
+    if (!this.caughtInProgress && !this.gameOver) {
+      const followRate = 7.5 * (this.activeChaser?.speed || 1);
+      const xLerp = 1 - Math.exp(-followRate * dt);
+      this.chaserX += (this.playerX - this.chaserX) * xLerp;
+
+      const zGoal = this.running ? this.targetChaserZ : CHASER_CONFIG.baseZ + 0.6;
+      const zLerp = 1 - Math.exp(-4.8 * dt);
+      this.chaserZ += (zGoal - this.chaserZ) * zLerp;
+
+      this.chaser.root.position.set(this.chaserX, 0, this.chaserZ);
+    }
+
+    // Limb run cycle
+    const speedFactor = this.activeChaser?.speed || 1;
+    const animSpeed = (10 + (this.speed / GAME_CONFIG.baseSpeed) * 6.5) * speedFactor;
+    this.chaserAnimTime += dt * (this.running ? animSpeed : this.caughtInProgress ? 0 : 4.5);
+    const swing = this.caughtInProgress
+      ? 0.25
+      : Math.sin(this.chaserAnimTime) * (this.running ? 0.92 : 0.35);
+
+    this.chaser.leftLegPivot.rotation.x = swing;
+    this.chaser.rightLegPivot.rotation.x = -swing;
+    if (this.chaserMood !== 'flex' && this.chaserMood !== 'attack') {
+      this.chaser.leftArmPivot.rotation.x = -swing * 0.85;
+      this.chaser.rightArmPivot.rotation.x = swing * 0.85;
+    }
+    this.chaser.rig.position.y = this.running
+      ? Math.abs(Math.sin(this.chaserAnimTime)) * 0.16
+      : 0;
+    this.chaser.headGroup.rotation.z = this.running
+      ? Math.sin(this.chaserAnimTime * 0.5) * 0.1
+      : 0;
   }
 
   _updateParticles(dt) {
@@ -644,6 +1220,14 @@ export class RunnerEngine {
   }
 
   _updatePlayer(dt) {
+    // Smoothly move playerX toward the latest lane index every frame
+    const targetX = getLaneX(this.lane);
+    const xLerp = 1 - Math.exp(-GAME_CONFIG.laneSwitchSpeed * dt);
+    this.playerX += (targetX - this.playerX) * xLerp;
+    if (Math.abs(targetX - this.playerX) < 0.002) {
+      this.playerX = targetX;
+    }
+
     // Jump parabolic arc
     if (this.isJumping) {
       this.jumpTime += dt;
@@ -861,12 +1445,44 @@ export class RunnerEngine {
         this._spawnBurst(this.playerX, pY, 0, burstColors[kind], 14);
         store.triggerMemePopup(pickRandom(MEME_TEXT.powerup), kind === 'shield' ? 'sky' : kind === 'magnet' ? 'pink' : 'yellow');
         store.setPowerUps({ ...this.powerUpTimers });
+        this._triggerChaserBruh(CHASER_CONFIG.powerUpPushback);
       }
     });
   }
 
-  _updateCamera() {
-    if (this.running || this.gameOver) {
+  _updateCamera(dt) {
+    const tiltLerp = 1 - Math.exp(-10 * dt);
+    this.camTilt += (0 - this.camTilt) * tiltLerp;
+    if (Math.abs(this.camTilt) < 0.0005) {
+      this.camTilt = 0;
+    }
+
+    if (this.caughtInProgress || this.gameOver) {
+      // Dramatic zoom right onto the player's goofy face with the chaser behind!
+      const z = this.caughtZoomProgress.t;
+      const startX = this.playerX * 0.36;
+      const startY = this.baseCamPos.y + this.playerY * 0.18;
+      const startZ = this.baseCamPos.z;
+      const endX = this.playerX + 0.9;
+      const endY = this.playerY + 2.35;
+      const endZ = 3.9;
+
+      this.camera.position.set(
+        startX + (endX - startX) * z + this.shakeOffset.x * 0.6,
+        startY + (endY - startY) * z + this.shakeOffset.y * 0.6,
+        startZ + (endZ - startZ) * z
+      );
+      this.camera.fov = 62 - z * 16;
+      this.camera.updateProjectionMatrix();
+      this.camera.lookAt(
+        this.playerX,
+        this.playerY + 1.85,
+        0.2
+      );
+      return;
+    }
+
+    if (this.running) {
       // Dynamic FOV widens smoothly with speed for that exhilarating rush!
       const speedRatio = Math.max(
         0,
@@ -919,12 +1535,37 @@ export class RunnerEngine {
       return;
     }
 
+    if (this.caughtInProgress) {
+      // Freeze-frame + zoom on face before showing Game Over modal
+      this.caughtTimer -= dt;
+      this._updateParticles(dt);
+      this._updateCamera(dt);
+      this.renderer.render(this.scene, this.camera);
+      if (this.caughtTimer <= 0) {
+        this.caughtInProgress = false;
+        this.gameOver = true;
+        useGameStore
+          .getState()
+          .endGame(
+            Math.floor(this.scoreFloat),
+            this.pendingCaughtReason,
+            this.pendingCaughtTitle,
+            this.activeChaser.id
+          );
+      }
+      return;
+    }
+
     if (this.running) {
       this.elapsedRunTime += dt;
-      this.speed = Math.min(
+      const baseRunSpeed = Math.min(
         GAME_CONFIG.maxSpeed,
         GAME_CONFIG.baseSpeed + this.elapsedRunTime * GAME_CONFIG.speedIncreasePerSec
       );
+      this.speed =
+        this.stumbleSlowTimer > 0
+          ? baseRunSpeed * CHASER_CONFIG.stumbleSlowFactor
+          : baseRunSpeed;
       const dz = this.speed * dt;
       this.distance += dz;
       const mult = this.powerUpTimers.double > 0 ? 2 : 1;
@@ -953,31 +1594,49 @@ export class RunnerEngine {
       }
 
       this._updatePlayer(dt);
+      this._updateChaser(dt);
       this._checkObstaclePool(this.lowPool, dz);
       this._checkObstaclePool(this.highPool, dz);
       this._checkObstaclePool(this.fullPool, dz);
       this._updateCoins(dt, dz);
       this._updatePowerUps(dt, dz);
+      this._updateProjectilePool(this.slipperPool, dt, dz);
+      this._updateProjectilePool(this.parcelPool, dt, dz);
+      this._updateProjectilePool(this.chalkPool, dt, dz);
+      this._updateProjectilePool(this.rentCoinPool, dt, dz);
 
       // Throttled Zustand HUD sync (~15-20 fps for ultra-smooth UI without React spam)
       this.uiSyncTimer += dt;
       if (this.uiSyncTimer >= 0.06) {
         this.uiSyncTimer = 0;
+        const normDist = Math.max(
+          0,
+          Math.min(
+            1,
+            (this.chaserZ - CHASER_CONFIG.caughtZ) /
+              (CHASER_CONFIG.farZ - CHASER_CONFIG.caughtZ)
+          )
+        );
         useGameStore.getState().syncRunStats({
           score: Math.floor(this.scoreFloat),
           distance: Math.floor(this.distance),
           speed: this.speed,
           powerUps: { ...this.powerUpTimers },
+          stumbles: this.stumbles,
+          stumbleTimer: this.stumbleTimer,
+          chaserDistance: normDist,
+          chaserMood: this.chaserMood,
         });
       }
     } else if (!this.gameOver) {
       // Idle gentle jog on the menu screen
       this.env.update(dt, 7);
       this._updatePlayer(dt);
+      this._updateChaser(dt);
     }
 
     this._updateParticles(dt);
-    this._updateCamera();
+    this._updateCamera(dt);
     this.renderer.render(this.scene, this.camera);
   };
 
@@ -986,12 +1645,24 @@ export class RunnerEngine {
     cancelAnimationFrame(this.rafId);
     gsap.killTweensOf(this);
     gsap.killTweensOf(this.shakeOffset);
+    gsap.killTweensOf(this.caughtZoomProgress);
+    gsap.killTweensOf(this.player.rig.scale);
+    gsap.killTweensOf(this.player.rig.rotation);
+    gsap.killTweensOf(this.player.rig.position);
+    gsap.killTweensOf(this.chaser.root.position);
+    gsap.killTweensOf(this.chaser.ringLight.scale);
+    gsap.killTweensOf(this.chaser.rig.scale);
+    gsap.killTweensOf(this.chaser.rig.rotation);
+    gsap.killTweensOf(this.chaser.headGroup.rotation);
+    gsap.killTweensOf(this.chaser.leftArmPivot.rotation);
+    gsap.killTweensOf(this.chaser.rightArmPivot.rotation);
     window.removeEventListener('resize', this._onResize);
     window.removeEventListener('keydown', this._onKeyDown);
+    window.removeEventListener('pointerup', this._onPointerUp);
+    window.removeEventListener('pointercancel', this._onPointerUp);
     document.removeEventListener('visibilitychange', this._onVisibilityChange);
-    this.container.removeEventListener('touchstart', this._onTouchStart);
-    this.container.removeEventListener('touchmove', this._onTouchMove);
-    this.container.removeEventListener('touchend', this._onTouchEnd);
+    this.container.removeEventListener('pointerdown', this._onPointerDown);
+    this.container.removeEventListener('pointermove', this._onPointerMove);
     soundManager.stopBgm();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {

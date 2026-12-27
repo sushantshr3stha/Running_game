@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { GAME_CONFIG, SKINS, STORAGE_KEY } from '../config.js';
+import { CHASERS } from '../chasers.js';
 
 function loadSave() {
   try {
@@ -30,9 +31,21 @@ const initialSelected =
   typeof saved?.selectedSkin === 'string' && initialUnlocked.includes(saved.selectedSkin)
     ? saved.selectedSkin
     : 'sheesh-bro';
+const defaultUnlockedChasers = CHASERS.filter((c) => c.price === 0).map((c) => c.id);
+const initialUnlockedChasers =
+  Array.isArray(saved?.unlockedChasers) && saved.unlockedChasers.length > 0
+    ? Array.from(new Set([...defaultUnlockedChasers, ...saved.unlockedChasers]))
+    : defaultUnlockedChasers;
+const initialSelectedChaser =
+  saved?.selectedChaser === 'random' ||
+  (typeof saved?.selectedChaser === 'string' && initialUnlockedChasers.includes(saved.selectedChaser))
+    ? saved.selectedChaser
+    : 'random';
 const initialMuted = Boolean(saved?.muted);
 
 let popupSeq = 0;
+let speechSeq = 0;
+let flashSeqCounter = 0;
 
 function persistFromState(state) {
   writeSave({
@@ -40,6 +53,8 @@ function persistFromState(state) {
     totalCoins: state.totalCoins,
     unlockedSkins: state.unlockedSkins,
     selectedSkin: state.selectedSkin,
+    unlockedChasers: state.unlockedChasers,
+    selectedChaser: state.selectedChaser,
     muted: state.muted,
   });
 }
@@ -63,7 +78,20 @@ export const useGameStore = create((set, get) => ({
   totalCoins: initialTotalCoins,
   unlockedSkins: initialUnlocked,
   selectedSkin: initialSelected,
+  unlockedChasers: initialUnlockedChasers,
+  selectedChaser: initialSelectedChaser, // 'random' or a specific chaser ID
   muted: initialMuted,
+
+  // Chaser runtime state (synced from RunnerEngine)
+  activeChaserId: CHASERS[0].id,
+  stumbles: 0, // 0, 1, or 2 (caught!)
+  stumbleTimer: 0, // seconds remaining in the 10s danger window
+  chaserDistance: 0.65, // normalized 0 (caught) -> 1 (far back)
+  chaserMood: 'chase', // 'chase' | 'bruh' | 'attack' | 'flex' | 'caught'
+  chaserSpeech: null, // { id, text, chaserId, chaserName, chaserImage, accentColor, isBruh }
+  flashSeq: 0, // increments to trigger Influencer ring-light flash overlay
+  caughtTitle: 'Skill Issue',
+  caughtByChaserId: null,
 
   // Active power-up timers (seconds remaining, 0 = inactive)
   powerUps: {
@@ -89,6 +117,12 @@ export const useGameStore = create((set, get) => ({
       crashReason: '',
       powerUps: { magnet: 0, shield: 0, double: 0 },
       memePopup: null,
+      stumbles: 0,
+      stumbleTimer: 0,
+      chaserDistance: 0.65,
+      chaserMood: 'chase',
+      chaserSpeech: null,
+      caughtByChaserId: null,
     }),
 
   pauseGame: () =>
@@ -103,12 +137,41 @@ export const useGameStore = create((set, get) => ({
       shopOpen: false,
       powerUps: { magnet: 0, shield: 0, double: 0 },
       memePopup: null,
+      chaserSpeech: null,
+      stumbles: 0,
+      stumbleTimer: 0,
     }),
 
   setShopOpen: (open) => set({ shopOpen: open }),
 
-  syncRunStats: ({ score, distance, speed, powerUps }) =>
-    set({ score, distance, speed, powerUps }),
+  syncRunStats: ({ score, distance, speed, powerUps, stumbles, stumbleTimer, chaserDistance, chaserMood }) =>
+    set({
+      score,
+      distance,
+      speed,
+      powerUps,
+      ...(stumbles !== undefined ? { stumbles } : {}),
+      ...(stumbleTimer !== undefined ? { stumbleTimer } : {}),
+      ...(chaserDistance !== undefined ? { chaserDistance } : {}),
+      ...(chaserMood !== undefined ? { chaserMood } : {}),
+    }),
+
+  setActiveChaser: (activeChaserId) => set({ activeChaserId }),
+
+  triggerChaserSpeech: (text, chaser, isBruh = false) =>
+    set({
+      chaserSpeech: {
+        id: ++speechSeq,
+        text,
+        chaserId: chaser.id,
+        chaserName: chaser.name,
+        chaserImage: chaser.image,
+        accentColor: chaser.bodyColor,
+        isBruh,
+      },
+    }),
+
+  triggerFlash: () => set({ flashSeq: ++flashSeqCounter }),
 
   addCoin: (amount = 1) =>
     set((state) => {
@@ -136,7 +199,7 @@ export const useGameStore = create((set, get) => ({
       },
     }),
 
-  endGame: (finalScore, crashReason = 'You got bonked') =>
+  endGame: (finalScore, crashReason = 'You got bonked', caughtTitle = 'Skill Issue', caughtByChaserId = null) =>
     set((state) => {
       const isNewBest = finalScore > state.highScore;
       const highScore = isNewBest ? finalScore : state.highScore;
@@ -146,11 +209,44 @@ export const useGameStore = create((set, get) => ({
         highScore,
         newBest: isNewBest,
         crashReason,
+        caughtTitle,
+        caughtByChaserId,
+        stumbles: 2,
+        stumbleTimer: 0,
+        chaserDistance: 0,
+        chaserMood: 'caught',
+        chaserSpeech: null,
         powerUps: { magnet: 0, shield: 0, double: 0 },
       };
       persistFromState({ ...state, ...next });
       return next;
     }),
+
+  selectChaser: (chaserId) =>
+    set((state) => {
+      if (chaserId !== 'random' && !state.unlockedChasers.includes(chaserId)) return state;
+      persistFromState({ ...state, selectedChaser: chaserId });
+      return { selectedChaser: chaserId };
+    }),
+
+  buyChaser: (chaserId) => {
+    const state = get();
+    const chaser = CHASERS.find((c) => c.id === chaserId);
+    if (!chaser) return false;
+    if (state.unlockedChasers.includes(chaserId)) {
+      get().selectChaser(chaserId);
+      return true;
+    }
+    if (state.totalCoins < chaser.price) return false;
+    const next = {
+      totalCoins: state.totalCoins - chaser.price,
+      unlockedChasers: [...state.unlockedChasers, chaserId],
+      selectedChaser: chaserId,
+    };
+    persistFromState({ ...state, ...next });
+    set(next);
+    return true;
+  },
 
   toggleMute: () =>
     set((state) => {

@@ -67,3 +67,13 @@
 .safe-bottom {
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
+
+/* On-screen controls shown on small screens or touch devices */
+.mobile-controls {
+  display: none;
+}
+@media (max-width: 639px), (pointer: coarse) {
+  .mobile-controls {
+    display: flex;
+  }
+}

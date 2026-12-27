@@ -181,4 +181,90 @@ writeWav(
   })
 );
 
+// 9. Vine Boom: iconic deep dramatic bass thump on crash / stumble
+writeWav(
+  'vine-boom.wav',
+  makeSamples(0.95, (t, p) => {
+    const f = 92 * Math.pow(0.45, Math.min(1, t / 0.25));
+    const sub = Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 3.1);
+    const punch = Math.sin(2 * Math.PI * (180 * Math.exp(-t * 14)) * t) * Math.exp(-t * 12) * 0.45;
+    const grit = Math.tanh((sub + punch) * 2.2) * 0.85;
+    return grit * (1 - p * 0.25);
+  })
+);
+
+// 10. Whoosh Throw: snappy swoosh when chaser yeets a slipper/parcel/chalk
+writeWav(
+  'whoosh-throw.wav',
+  makeSamples(0.28, (t, p) => {
+    const freq = 300 + Math.sin(p * Math.PI) * 520;
+    const tone = Math.sin(2 * Math.PI * freq * t) * 0.3;
+    const noise = (Math.random() * 2 - 1) * 0.42;
+    const env = Math.sin(p * Math.PI);
+    return (tone + noise) * env * 0.68;
+  })
+);
+
+// 11. Camera Flash: crisp DSLR shutter click + bright ring-light chime
+writeWav(
+  'camera-flash.wav',
+  makeSamples(0.26, (t, p) => {
+    const click = t < 0.04 ? (Math.random() * 2 - 1) * (1 - t / 0.04) * 0.9 : 0;
+    const chime =
+      t >= 0.02
+        ? (Math.sin(2 * Math.PI * 1950 * t) * 0.3 + Math.sin(2 * Math.PI * 2600 * t) * 0.22) *
+          Math.exp(-(t - 0.02) * 14)
+        : 0;
+    return (click + chime) * (1 - p * 0.15) * 0.72;
+  })
+);
+
+// 12. Bad Coin: sad downward buzzer for landlord's rent coin penalty
+writeWav(
+  'bad-coin.wav',
+  makeSamples(0.36, (t, p) => {
+    const f = p < 0.5 ? 290 : 210 - (p - 0.5) * 80;
+    const wave = Math.sign(Math.sin(2 * Math.PI * f * t)) * 0.35 + Math.sin(2 * Math.PI * f * t) * 0.4;
+    const env = Math.pow(1 - p, 1.15);
+    return wave * env * 0.6;
+  })
+);
+
+// 13. Bruh SFX: low comedic groan horn for chaser "Bruh moment" reaction
+writeWav(
+  'bruh-sfx.wav',
+  makeSamples(0.38, (t, p) => {
+    const f = 148 - p * 38;
+    const saw = ((f * t) % 1) * 2 - 1;
+    const env = Math.sin(Math.min(1, p * 8) * (Math.PI / 2)) * Math.pow(1 - p, 0.9);
+    return Math.tanh(saw * 1.4) * env * 0.5;
+  })
+);
+
+// 14. Caught Horn: dramatic comedic fail chord when chaser catches the player
+writeWav(
+  'caught-horn.wav',
+  makeSamples(0.85, (t, p) => {
+    const drop = 1 - p * 0.14;
+    const c1 = Math.sin(2 * Math.PI * 196 * drop * t);
+    const c2 = Math.sin(2 * Math.PI * 233.08 * drop * t);
+    const c3 = Math.sin(2 * Math.PI * 277.18 * drop * t); // dim chord!
+    const env = Math.sin(Math.min(1, p * 12) * (Math.PI / 2)) * Math.pow(1 - p, 0.75);
+    return Math.tanh((c1 + c2 + c3) * 0.65) * env * 0.7;
+  })
+);
+
+// 15. Voice Shout: playful cartoonish "HEY!" formant burst for random chaser shouts
+writeWav(
+  'voice-shout.wav',
+  makeSamples(0.24, (t, p) => {
+    const f = 310 + Math.sin(p * Math.PI) * 140 - p * 60;
+    const vibrato = Math.sin(2 * Math.PI * 18 * t) * 8;
+    const body = Math.sin(2 * Math.PI * (f + vibrato) * t) * 0.55;
+    const harmonic = Math.sin(2 * Math.PI * (f * 2.1 + vibrato) * t) * 0.28;
+    const env = Math.sin(p * Math.PI);
+    return (body + harmonic) * env * 0.52;
+  })
+);
+
 console.log(`Generated placeholder audio files in ${OUT_DIR}`);

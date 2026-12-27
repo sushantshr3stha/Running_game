@@ -3,6 +3,8 @@ import { GameCanvas } from './components/GameCanvas.jsx';
 import { StartScreen } from './components/StartScreen.jsx';
 import { HUD } from './components/HUD.jsx';
 import { MemePopup } from './components/MemePopup.jsx';
+import { ChaserBubble } from './components/ChaserBubble.jsx';
+import { FlashOverlay } from './components/FlashOverlay.jsx';
 import { PauseMenu } from './components/PauseMenu.jsx';
 import { GameOverScreen } from './components/GameOverScreen.jsx';
 import { ShopModal } from './components/ShopModal.jsx';
@@ -49,6 +51,22 @@ export default function App() {
     setShopOpen(false);
   }, [setShopOpen]);
 
+  const handleMoveLeft = useCallback(() => {
+    engineRef.current?.switchLane(-1);
+  }, []);
+
+  const handleMoveRight = useCallback(() => {
+    engineRef.current?.switchLane(1);
+  }, []);
+
+  const handleJump = useCallback(() => {
+    engineRef.current?.jump();
+  }, []);
+
+  const handleSlide = useCallback(() => {
+    engineRef.current?.slide();
+  }, []);
+
   return (
     <div className="relative h-full w-full overflow-hidden select-none">
       <GameCanvas engineRef={engineRef} />
@@ -58,9 +76,17 @@ export default function App() {
       )}
 
       {(phase === 'playing' || phase === 'paused') && (
-        <HUD onPause={handlePause} />
+        <HUD
+          onPause={handlePause}
+          onMoveLeft={handleMoveLeft}
+          onMoveRight={handleMoveRight}
+          onJump={handleJump}
+          onSlide={handleSlide}
+        />
       )}
 
+      <ChaserBubble />
+      <FlashOverlay />
       <MemePopup />
 
       {phase === 'paused' && (

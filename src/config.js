@@ -71,6 +71,13 @@ export const AUDIO_CONFIG = {
   powerup: '/assets/audio/powerup.wav',
   crash: '/assets/audio/crash.wav',
   shieldBreak: '/assets/audio/shield-break.wav',
+  vineBoom: '/assets/audio/vine-boom.wav',
+  whooshThrow: '/assets/audio/whoosh-throw.wav',
+  cameraFlash: '/assets/audio/camera-flash.wav',
+  badCoin: '/assets/audio/bad-coin.wav',
+  bruhSfx: '/assets/audio/bruh-sfx.wav',
+  caughtHorn: '/assets/audio/caught-horn.wav',
+  voiceShout: '/assets/audio/voice-shout.wav',
   bgm: '/assets/audio/bgm.wav',
   volumes: {
     jump: 0.45,
@@ -80,6 +87,13 @@ export const AUDIO_CONFIG = {
     powerup: 0.55,
     crash: 0.65,
     shieldBreak: 0.55,
+    vineBoom: 0.72,
+    whooshThrow: 0.48,
+    cameraFlash: 0.55,
+    badCoin: 0.55,
+    bruhSfx: 0.45,
+    caughtHorn: 0.62,
+    voiceShout: 0.38,
     bgm: 0.24,
   },
 };
@@ -136,6 +150,10 @@ export const GAME_CONFIG = {
     fullBlock: 16,
     coin: 90,
     powerUp: 6,
+    slipper: 8,
+    parcel: 8,
+    chalk: 10,
+    rentCoin: 12,
   },
 
   // Visual theme (bright sunny meme city)

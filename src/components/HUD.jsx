@@ -1,7 +1,20 @@
 import { useEffect, useRef } from 'react';
 import gsap from 'gsap';
-import { Coins, Pause, Shield, Magnet, Zap, Volume2, VolumeX } from 'lucide-react';
+import {
+  Coins,
+  Pause,
+  Shield,
+  Magnet,
+  Zap,
+  Volume2,
+  VolumeX,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowDown,
+} from 'lucide-react';
 import { GAME_CONFIG } from '../config.js';
+import { CHASER_CONFIG, getChaserById } from '../chasers.js';
 import { useGameStore } from '../store/useGameStore.js';
 
 const POWERUP_META = [
@@ -28,9 +41,10 @@ const POWERUP_META = [
   },
 ];
 
-export function HUD({ onPause }) {
+export function HUD({ onPause, onMoveLeft, onMoveRight, onJump, onSlide }) {
   const hudRef = useRef(null);
   const swipeHintRef = useRef(null);
+  const phase = useGameStore((s) => s.phase);
   const score = useGameStore((s) => s.score);
   const runCoins = useGameStore((s) => s.runCoins);
   const distance = useGameStore((s) => s.distance);
@@ -38,6 +52,17 @@ export function HUD({ onPause }) {
   const powerUps = useGameStore((s) => s.powerUps);
   const muted = useGameStore((s) => s.muted);
   const toggleMute = useGameStore((s) => s.toggleMute);
+  const activeChaserId = useGameStore((s) => s.activeChaserId);
+  const stumbles = useGameStore((s) => s.stumbles);
+  const stumbleTimer = useGameStore((s) => s.stumbleTimer);
+  const chaserDistance = useGameStore((s) => s.chaserDistance);
+
+  const activeChaser = getChaserById(activeChaserId);
+  const dangerPct = Math.round((1 - Math.max(0, Math.min(1, chaserDistance))) * 100);
+  const stumblePct = Math.max(
+    0,
+    Math.min(100, (stumbleTimer / CHASER_CONFIG.stumbleWindowSec) * 100)
+  );
 
   useEffect(() => {
     if (!hudRef.current) return;
@@ -93,6 +118,44 @@ export function HUD({ onPause }) {
               Speed
             </div>
             <div className="font-meme text-lg leading-none">{speedMultiplier}x</div>
+          </div>
+        </div>
+
+        {/* Chaser Proximity / Stumble Danger Bar */}
+        <div
+          className={`comic-card flex w-44 items-center gap-2 rounded-xl px-2.5 py-1.5 backdrop-blur-sm sm:w-52 ${
+            stumbles >= 1 ? 'bg-rose-950/90' : 'bg-slate-900/80'
+          }`}
+        >
+          <img
+            src={activeChaser.image}
+            alt={activeChaser.name}
+            className={`h-7 w-7 shrink-0 rounded-full border-2 border-slate-900 object-cover ${
+              stumbles >= 1 ? 'animate-bounce' : ''
+            }`}
+            style={{ backgroundColor: activeChaser.bodyColor }}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="mb-0.5 flex items-center justify-between text-[10px] font-black tracking-wide uppercase">
+              <span className={stumbles >= 1 ? 'text-rose-300' : 'text-slate-200'}>
+                {stumbles >= 1 ? `1 HIT LEFT!` : activeChaser.name}
+              </span>
+              <span className="text-yellow-300">
+                {stumbles >= 1 ? `${stumbleTimer.toFixed(1)}s` : `${dangerPct}%`}
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-700">
+              <div
+                className={`h-full rounded-full transition-[width] duration-100 ${
+                  stumbles >= 1
+                    ? 'bg-rose-500'
+                    : dangerPct > 65
+                    ? 'bg-amber-400'
+                    : 'bg-lime-400'
+                }`}
+                style={{ width: `${stumbles >= 1 ? stumblePct : dangerPct}%` }}
+              />
+            </div>
           </div>
         </div>
 
@@ -168,12 +231,71 @@ export function HUD({ onPause }) {
       {/* Brief mobile swipe hint */}
       <div
         ref={swipeHintRef}
-        className="pointer-events-none fixed inset-x-0 bottom-8 flex justify-center sm:hidden"
+        className="pointer-events-none fixed inset-x-0 bottom-24 flex justify-center sm:hidden"
       >
         <div className="comic-card rounded-full bg-slate-900/75 px-4 py-1.5 text-xs font-extrabold tracking-wider text-yellow-300 uppercase backdrop-blur-sm">
-          Swipe ◀ ▲ ▼ ▶ to dodge
+          Swipe ◀ ▲ ▼ ▶ or tap buttons
         </div>
       </div>
+
+      {/* On-screen mobile controls */}
+      {phase === 'playing' && (
+        <div className="mobile-controls safe-bottom pointer-events-none fixed inset-x-0 bottom-0 z-20 items-end justify-between px-4 pb-4">
+          <div className="pointer-events-auto flex items-center gap-3">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onMoveLeft?.();
+              }}
+              className="comic-btn flex h-14 w-14 cursor-pointer items-center justify-center rounded-2xl bg-yellow-400/90 text-slate-900 backdrop-blur-sm"
+              aria-label="Move left"
+            >
+              <ArrowLeft className="h-7 w-7" strokeWidth={3} />
+            </button>
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onMoveRight?.();
+              }}
+              className="comic-btn flex h-14 w-14 cursor-pointer items-center justify-center rounded-2xl bg-yellow-400/90 text-slate-900 backdrop-blur-sm"
+              aria-label="Move right"
+            >
+              <ArrowRight className="h-7 w-7" strokeWidth={3} />
+            </button>
+          </div>
+
+          <div className="pointer-events-auto flex flex-col items-center gap-2.5">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onJump?.();
+              }}
+              className="comic-btn flex h-14 w-14 cursor-pointer items-center justify-center rounded-2xl bg-lime-400/90 text-slate-900 backdrop-blur-sm"
+              aria-label="Jump"
+            >
+              <ArrowUp className="h-7 w-7" strokeWidth={3} />
+            </button>
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onSlide?.();
+              }}
+              className="comic-btn flex h-14 w-14 cursor-pointer items-center justify-center rounded-2xl bg-rose-400/90 text-white backdrop-blur-sm"
+              aria-label="Slide"
+            >
+              <ArrowDown className="h-7 w-7" strokeWidth={3} />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

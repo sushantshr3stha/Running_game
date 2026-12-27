@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Original Cartoon Chaser: Ms. Chalk (strict teacher, bun hair, sharp glasses, stern frown) -->
+  <defs>
+    <radialGradient id="teaSkin" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FFE4C4"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </radialGradient>
+  </defs>
+  <!-- Hair bun on top -->
+  <circle cx="128" cy="38" r="32" fill="#475569" stroke="#111827" stroke-width="10"/>
+  <!-- Pencil stuck in bun -->
+  <line x1="86" y1="22" x2="174" y2="54" stroke="#FACC15" stroke-width="12" stroke-linecap="round"/>
+  <line x1="86" y1="22" x2="174" y2="54" stroke="#111827" stroke-width="4" stroke-linecap="round"/>
+  <!-- Head -->
+  <circle cx="128" cy="140" r="92" fill="url(#teaSkin)" stroke="#111827" stroke-width="11"/>
+  <!-- Pulled-back hair -->
+  <path d="M36 116 C40 46, 216 46, 220 116 C188 86, 68 86, 36 116 Z" fill="#475569" stroke="#111827" stroke-width="10" stroke-linejoin="round"/>
+  <!-- Sharp cat-eye glasses -->
+  <polygon points="44,126 116,130 112,162 52,158" fill="#E0F2FE" stroke="#111827" stroke-width="8" stroke-linejoin="round"/>
+  <polygon points="212,126 140,130 144,162 204,158" fill="#E0F2FE" stroke="#111827" stroke-width="8" stroke-linejoin="round"/>
+  <line x1="114" y1="138" x2="142" y2="138" stroke="#111827" stroke-width="8"/>
+  <!-- Stern eyes -->
+  <circle cx="84" cy="144" r="9" fill="#111827"/>
+  <circle cx="172" cy="144" r="9" fill="#111827"/>
+  <!-- Raised judgment brow -->
+  <path d="M54 106 L112 118" stroke="#111827" stroke-width="10" stroke-linecap="round"/>
+  <path d="M202 100 Q170 92 146 116" stroke="#111827" stroke-width="10" stroke-linecap="round" fill="none"/>
+  <!-- Tight stern mouth -->
+  <path d="M92 192 Q128 176 164 192" stroke="#111827" stroke-width="10" stroke-linecap="round" fill="none"/>
+  <!-- Red A-/F badge cheek sparkle -->
+  <text x="190" y="196" font-family="Impact, sans-serif" font-size="34" fill="#DC2626" stroke="#111827" stroke-width="2">F!</text>
+</svg>
